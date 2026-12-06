@@ -20,10 +20,12 @@
 //   after a shuffle). When a balloon pops, the small balloons above
 //   it in that column slide down one cell (fall animation ~0.25s,
 //   driven by update(dt)); a reserve balloon drops in from above
-//   the board at the top of the column. Big balloons are heavy and
-//   never move; the small balloons above/below them still settle
-//   around them. The board stays full until a column's reserve
-//   runs out.
+//   the board at the top of the column. The board stays full until
+//   a column's reserve runs out.
+// - Big-balloon gravity (2026-12-06 fix): a big balloon also falls
+//   when the balloons below it are gone — it drops as far as the
+//   lower of its two columns allows, and the small balloons above
+//   it slide down behind it. It is still never in the reserves.
 // - Win = all visible balloons cleared AND every reserve empty.
 //   Fail = no bows left anywhere (inventory + slots) with balloons
 //   remaining (visible or reserve). Stuck = slots full of
@@ -153,17 +155,17 @@
   }
   function remainingTotal(game) { return remaining(game).length + reserveLeft(game); }
 
-  // Settle one column after a pop. The column is split into segments
-  // by any alive big balloon (heavy, never moves): small balloons
-  // compact bottom-up inside their own segment only, so nothing ever
-  // slides through the big balloon. Empty rows in a segment are then
-  // filled from that column's reserve queue — the new balloon drops
-  // in from just above its segment (from above the board for the top
-  // segment, from behind the big balloon for the segment below it).
-  // Purely logical — the fall is only visual (b.fallFrom / b.fallT,
-  // advanced by update()), so gameplay never waits for the animation.
-  // Rows are 0 (top) .. rows-1 (bottom).
-  function settleColumn(game, x) {
+  // Compact one column's segments and fill them from its reserve.
+  // The column is split into segments by any alive big balloon:
+  // small balloons compact bottom-up inside their own segment only,
+  // so nothing ever slides through the big balloon. Empty rows in a
+  // segment are then filled from that column's reserve queue — the
+  // new balloon drops in from just above its segment (from above the
+  // board for the top segment, from behind the big balloon for the
+  // segment below it). Purely logical — the fall is only visual
+  // (b.fallFrom / b.fallT, advanced by update()), so gameplay never
+  // waits for the animation. Rows are 0 (top) .. rows-1 (bottom).
+  function settleColumnSegments(game, x) {
     var rows = game.level.rows;
     var bigRows = {};
     game.board.forEach(function (b) {
@@ -213,6 +215,57 @@
 
   function occupies(b, cx, cy) {
     return cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h;
+  }
+
+  // Any alive balloon occupying one cell (used to test whether the
+  // space below the big balloon is empty).
+  function occupantAt(game, cx, cy) {
+    for (var i = 0; i < game.board.length; i++) {
+      var o = game.board[i];
+      if (o.alive && occupies(o, cx, cy)) return o;
+    }
+    return null;
+  }
+
+  // Settle one column after a pop, then apply gravity to the big
+  // balloon if it has one. The big balloon drops as far as the
+  // lower of its two columns allows: count the consecutive empty
+  // rows directly below it in each column and take the minimum —
+  // the column with a balloon still underneath keeps holding it
+  // up, so fall is 0 there and the big stays put. After it drops,
+  // the rows it vacated are the bottom of the above segment in
+  // BOTH of its columns, so re-settle both columns' segments: the
+  // small balloons above slide down to just above the big
+  // balloon's new position and reserves fill the top. The below
+  // segment needs nothing — it was already compacted, and the big
+  // now sits on top of it (or on the board bottom).
+  // Idempotent: calling settleColumn on the big balloon's second
+  // column afterwards (update() does this when a big balloon pops)
+  // recomputes fall as 0, so the big never double-moves.
+  function settleColumn(game, x) {
+    settleColumnSegments(game, x);
+    var rows = game.level.rows;
+    var big = null;
+    game.board.forEach(function (b) {
+      if (b.alive && b.type === 'big' && x >= b.x && x < b.x + 2) big = b;
+    });
+    if (!big) return;
+    var fall = Infinity;
+    for (var cx = big.x; cx < big.x + 2; cx++) {
+      var empty = 0;
+      for (var r = big.y + 2; r < rows; r++) {
+        if (occupantAt(game, cx, r)) break;
+        empty++;
+      }
+      if (empty < fall) fall = empty;
+    }
+    if (fall <= 0) return;
+    var oldY = big.y;
+    big.y += fall;
+    big.fallFrom = oldY;
+    big.fallT = 0;
+    settleColumnSegments(game, big.x);
+    settleColumnSegments(game, big.x + 1);
   }
 
   // Bottommost alive balloon in each column: nothing alive below it

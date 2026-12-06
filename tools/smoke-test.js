@@ -384,6 +384,71 @@ async function autoPlay(levelId) {
       'a bow of a colour still in the reserves must not start leaving');
   }
 
+  // 8e. Big-balloon gravity (regression, 2026-12-06): a big balloon
+  // with nothing below it must drop to the board bottom instead of
+  // floating in mid-air — the old settleColumn never moved big
+  // balloons, so once the small balloons below popped and the
+  // reserves ran out, the big stayed floating over empty cells.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(43) });
+    const big = game.board.find((b) => b.type === 'big');
+    // Build the scenario by hand: big at rows 1-2, one small balloon
+    // above it in each column, nothing below it, reserves drained.
+    big.x = 1; big.y = 1;
+    game.board.forEach((b) => {
+      if (b !== big && b.alive && b.x >= big.x && b.x < big.x + 2) b.alive = false;
+    });
+    const aboveL = { type: 'small', x: 1, y: 0, w: 1, h: 1, color: 'red', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const aboveR = { type: 'small', x: 2, y: 0, w: 1, h: 1, color: 'blue', alive: true, hp: 1, maxHp: 1, reserved: false };
+    game.board.push(aboveL, aboveR);
+    game.reserves[1] = []; game.reserves[2] = [];
+    const before = boardCells(game);
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(big.y === 2 && big.fallFrom === 1 && big.fallT === 0,
+      'big balloon with nothing below should drop to the bottom row (y 2, got y ' + big.y + ', fallFrom ' + big.fallFrom + ')');
+    check(aboveL.y === 1 && aboveL.fallFrom === 0 && aboveL.fallT === 0 &&
+          aboveR.y === 1 && aboveR.fallFrom === 0 && aboveR.fallT === 0,
+      'small balloons above the big should slide down behind it to row 1 (got ' + aboveL.y + ', ' + aboveR.y + ')');
+    check(boardCells(game) === before,
+      'no cells should be created or lost when the big drops (before ' + before + ', after ' + boardCells(game) + ')');
+    check(Logic.isShootable(game, big),
+      'big balloon on the board bottom should be shootable');
+    // A second settle must not move it again (idempotent).
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(big.y === 2,
+      'settling again must not move the big balloon further (y ' + big.y + ')');
+    // The fall animation finishes through update(dt).
+    Logic.update(game, 0.3, POS);
+    check(big.fallT === 1 && aboveL.fallT === 1 && aboveR.fallT === 1,
+      'big-balloon fall animation should complete after 0.3s of update()');
+  }
+
+  // 8f. A big balloon supported by only ONE column stays put: it
+  // can only drop as far as the lower of its two columns allows.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(47) });
+    const big = game.board.find((b) => b.type === 'big');
+    big.x = 1; big.y = 1;
+    game.board.forEach((b) => {
+      if (b !== big && b.alive && b.x >= big.x && b.x < big.x + 2) b.alive = false;
+    });
+    // One small balloon directly below the big in the right column
+    // only; the left column below is empty, its reserve drained.
+    const support = { type: 'small', x: 2, y: 3, w: 1, h: 1, color: 'green', alive: true, hp: 1, maxHp: 1, reserved: false };
+    game.board.push(support);
+    game.reserves[1] = []; game.reserves[2] = [];
+    const before = boardCells(game);
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(big.y === 1 && big.fallFrom === undefined,
+      'big balloon with a balloon below in one column must not fall (y ' + big.y + ')');
+    check(support.y === 3, 'the supporting balloon should stay at row 3');
+    check(boardCells(game) === before,
+      'no cells should be created or lost while the big stays put');
+  }
+
   if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();
