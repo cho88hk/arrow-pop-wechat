@@ -10,15 +10,18 @@
 (function (root) {
   'use strict';
 
-  // Pastel cartoon palette (cute, not military): main body colour,
-  // dark outline/accent, and a per-colour synth blip frequency.
+  // Candy palette (2026-12-06 restyle: high-saturation vivid colours,
+  // user asked for 糖果可愛風): main body colour, dark accent, and a
+  // per-colour synth blip frequency. Main = the sprite body colour.
+  // (The user's 2026-12-06 VS Code commit was based on the pre-candy
+  // tree and reverted this to pastel; restored here, as approved.)
   var COLORS = {
-    red:    { name: '紅', main: '#ff8a80', dark: '#e57373', freq: 520 },
-    blue:   { name: '藍', main: '#82b1ff', dark: '#64b5f6', freq: 440 },
-    green:  { name: '綠', main: '#a5d6a7', dark: '#81c784', freq: 620 },
-    yellow: { name: '黃', main: '#ffe082', dark: '#ffd54f', freq: 700 },
-    purple: { name: '紫', main: '#ce93d8', dark: '#ab47bc', freq: 780 },
-    orange: { name: '橙', main: '#ffcc80', dark: '#ffa726', freq: 580 },
+    red:    { name: '紅', main: '#ff3b47', dark: '#d81e2c', freq: 520 },
+    blue:   { name: '藍', main: '#2f7bff', dark: '#0f5fe8', freq: 440 },
+    green:  { name: '綠', main: '#2fd35a', dark: '#17a83f', freq: 620 },
+    yellow: { name: '黃', main: '#ffc300', dark: '#e09e00', freq: 700 },
+    purple: { name: '紫', main: '#a55eff', dark: '#7d2be8', freq: 780 },
+    orange: { name: '橙', main: '#ff8a00', dark: '#e06a00', freq: 580 },
   };
 
   var SLOTS = 5;          // deployment slots (user: 5 格)

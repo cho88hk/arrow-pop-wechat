@@ -31,6 +31,18 @@
       {
         "value": "tools",
         "type": "folder"
+      },
+      {
+        "value": "images/contact-sheet.png",
+        "type": "file"
+      },
+      {
+        "value": "images/home-mockup.png",
+        "type": "file"
+      },
+      {
+        "value": "images/gameplay-mockup.png",
+        "type": "file"
       }
     ],
     "include": []

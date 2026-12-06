@@ -50,8 +50,11 @@
 | 9 | 6×6 | 6 | 紅、藍、綠、黃、紫、橙 | 20（Boss） |
 | 10 | 6×6 | 6 | 紅、藍、綠、黃、紫、橙 | 20（Boss） |
 
-顏色（粉彩）：紅 #ff8a80、藍 #82b1ff、綠 #a5d6a7、黃 #ffe082、
-紫 #ce93d8、橙 #ffcc80。
+顏色（糖果風，2026-12-06 改版，高飽和度鮮豔色彩）：紅 #ff3b47、
+藍 #2f7bff、綠 #2fd35a、黃 #ffc300、紫 #a55eff、橙 #ff8a00。
+氣球 / 箭 / 弓係 PNG 圖（`images/`，透明底，白糖衣邊 + 雙層光澤），
+顏色同 `js/levelData.js` `COLORS` 一致；未 load 到或者檔案唔見嗰陣，
+畫布舊畫法會頂住。
 大氣球位置同顏色每局隨機（2×2 格內，唔會出界）；細氣球填滿其餘格，
 顏色輪流分配。
 
@@ -75,8 +78,12 @@
 
 ## 6. 畫面
 
-- **主頁**：標題「射箭消除」、開始遊戲（下一關未解鎖嘅關）、選關、
-  規則、音效開關、總星數（x / 30）。
+- **主頁**（跟巨箭風，2026-12-06 改版）：天藍漸變 + 雲、左上角設置
+  齒輪（開細設置頁：音效開關）、右上角總星數（x / 30）、漸變大標題
+  「射箭消除」、一句玩法、綠色大「開始遊戲」（進度過咗第 1 關會寫
+  「繼續第 N 關」）、選關 + 橙色規則（同一行）、音效開關、下面 3 隻
+  糖果氣球裝飾。**無關卡預視**（用戶決定：主頁有開始遊戲，唔使預視
+  關卡）— 無卡片、無迷你棋盤、無第 N 關 pill。
 - **選關**：10 關格仔（5×2），鎖住嘅灰色，過上一關先開下一關；
   每關顯示 1–3 粒星。橫幅廣告只喺呢個畫面出現。
 - **遊玩**：HUD（關數 / 分數 / 箭袋 + 場上弓數）、氣球板、5 格、
@@ -98,10 +105,10 @@
 
 ## 8. 卡通可愛風（Art direction）
 
-- 奶油底色 #fdf6ec，粉彩氣球，粗白邊，全部圓角，暖啡文字 #5b4a35。
-- 氣球係畫出嚟嘅笑臉（兩點眼 + 微笑），唔係 emoji 文字；大氣球笑臉
-  大啲，上面有血條 +「剩幾多箭」。
-- 弓係圓潤粗線畫，箭係同色粗線 + 三角箭頭。
+- 奶油底色 #fdf6ec，糖果風高飽和鮮色，粗白邊，全部圓角，暖啡文字 #5b4a35。
+- 氣球 / 箭 / 弓係 PNG 圖（`images/`，見上面顏色）：笑臉氣球（兩點眼 +
+  微笑，唔係 emoji 文字），大氣球上面有血條 +「剩幾多箭」白色小 pill；
+  PNG 未 load 到嗰陣用返畫布舊畫法頂住。
 - 無寫實軍事、無血、無尖角、無真槍聲。
 - 換皮方向（之後先做，唔係今次）：氣球 → 貓咪 / 泡泡 / 水果，
   弓箭 → 貓爪 / 魔法棒 — loop 唔變，淨係換畫。
@@ -115,7 +122,12 @@
 - `js/renderer.js` 純畫嘢，返 rect 俾 main.js 做 tap routing。
 - `js/wechat.js` 所有 wx.* 調用，guarded，瀏覽器預覽會 fallback。
 - 存檔：`arrowpop.progress.v1`、`arrowpop.settings.v1`（音效開關）。
-- 檔案全部係文字，無二進制圖片，唔使另外 commit 圖。
+- `images/` 18 張 PNG 係二進制，Muse 推唔上 GitHub — 用戶要喺 VS Code
+  自己 commit；3 張 mockup（`*-mockup.png`、`contact-sheet.png`）喺
+  `packOptions.ignore`，唔會上傳去微信。`ignoreUploadUnusedFiles: true`
+  下，18 張圖靠 `loadSprites` 嘅 `img.src` 引用，要喺 DevTools 驗證佢哋
+  真係入咗上傳包；如果有圖唔見咗，改做 `ignoreUploadUnusedFiles: false`
+  再驗。
 
 ## 10. 微信 / 備案注意事項
 
@@ -133,13 +145,16 @@
 
 | Path | What |
 |---|---|
-| `game.json`, `game.js`, `project.config.json` | 入口 + 配置（appid 空） |
-| `js/levelData.js` | 顏色、10 關、格數 / 箭數、弓數公式、星數規則 |
-| `js/logic.js` | 板生成、最底行規則、開火、卡住 / 贏 / 輸 |
-| `js/renderer.js` | 主頁 / 選關 / 板 / 氣球笑臉 / 弓 / 覆蓋層 |
+| `game.json`, `game.js`, `project.config.json` | 入口 + 配置（沙盒小遊戲 appid，本地 DevTools 用） |
+| `js/levelData.js` | 顏色（糖果風）、10 關、格數 / 箭數、弓數公式、星數規則 |
+| `js/logic.js` | 板生成、最底行規則、開火、卡住 / 贏 / 輸、弓自動走 |
+| `js/renderer.js` | 主頁（巨箭風，無預視）/ 選關 / 板 / PNG 氣球、弓、箭 / 覆蓋層 |
 | `js/wechat.js` | wx.*：廣告、分享、存檔、合成音、toast |
-| `js/main.js` | Boot、frame loop、輸入、進度、插屏 |
+| `js/main.js` | Boot、frame loop、輸入、進度、插屏、設置頁 |
+| `images/` | 18 張糖果 PNG（balloon/arrow/bow × 6 色）+ 3 張 mockup（唔上傳） |
+| `docs/` | 畫風指引、素材清單、主頁改版計劃（已套用） |
 | `tools/smoke-test.js` | Node 驗證 |
+| `tools/generate-assets.py`, `tools/qa-assets.py` | PNG 生成 + QA（18/18） |
 | `tools/preview.html` | 瀏覽器預覽（dev only，唔出貨） |
 
 ## 12. 驗證

@@ -63,13 +63,17 @@
   var renderer = new Renderer(ctx, W, H);
   renderer.safeTop = Math.max(safeTop || 0, 50);
   renderer.safeBottom = (info.safeArea && info.safeArea.bottom) || H;
+  // Candy PNG sprites: '' in WeChat (project-root paths), '../' in the
+  // browser preview (tools/preview.html). Sprites load async; until
+  // one arrives the renderer draws the Canvas fallback shapes.
+  renderer.loadSprites(typeof wx !== 'undefined' ? '' : '../');
   var progress = WX.loadProgress();
   if (!progress || typeof progress !== 'object') progress = { unlockedLevel: 1, stars: {} };
   if (!progress.stars || typeof progress.stars !== 'object') progress.stars = {};
   if (typeof progress.unlockedLevel !== 'number') progress.unlockedLevel = 1;
   var clearedCount = 0;
 
-  var screen = 'home'; // 'home' | 'select' | 'rules' | 'play' | 'cleared' | 'failed'
+  var screen = 'home'; // 'home' | 'settings' | 'select' | 'rules' | 'play' | 'cleared' | 'failed'
   var game = null;      // Logic game state, or null outside play
   var currentLevelId = 1;
   var lastStars = 0;
@@ -219,6 +223,7 @@
       if (h === 'play') startLevel(nextLevelId());
       else if (h === 'select') showSelect();
       else if (h === 'rules') screen = 'rules';
+      else if (h === 'settings') screen = 'settings';
       else if (h === 'sound') {
         var s = WX.loadSettings();
         s.sound = !s.sound;
@@ -238,6 +243,16 @@
     if (screen === 'rules') {
       var rl = hit(overlayRects, x, y);
       if (rl === 'rulesBack') screen = 'home';
+      return;
+    }
+    if (screen === 'settings') {
+      var sg = hit(overlayRects, x, y);
+      if (sg === 'soundToggle') {
+        var s2 = WX.loadSettings();
+        s2.sound = !s2.sound;
+        WX.saveSettings(s2);
+        if (s2.sound) WX.playTap();
+      } else if (sg === 'settingsBack') screen = 'home';
       return;
     }
     if (screen === 'cleared') {
@@ -421,6 +436,13 @@
         '大氣球佔 2×2 格，要射好多箭',
         '卡住咗就撳格拎走一把弓',
       ], [{ id: 'rulesBack', label: '返回' }]);
+    } else if (screen === 'settings') {
+      homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
+      var st = WX.loadSettings();
+      overlayRects = renderer.drawOverlay('設置', ['音效開關'], [
+        { id: 'soundToggle', label: '音效：' + (st.sound !== false ? '開' : '關') },
+        { id: 'settingsBack', label: '返回' },
+      ]);
     } else if (game) {
       var drawn = renderer.drawPlay(game);
       slotRects = drawn.slotRects;

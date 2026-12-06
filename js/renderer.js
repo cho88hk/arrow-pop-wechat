@@ -1,10 +1,11 @@
 // renderer.js — Canvas 2D drawing for arrow-pop-wechat.
-// Cartoon cute style (user's words: 卡通可愛風): pastel palette,
-// cream background, thick white outlines, rounded corners everywhere,
-// chubby balloons with smiley faces (drawn, no emoji text), chubby
-// bows, big friendly buttons. No realistic military, no blood.
-// All drawing is pure Canvas 2D; no image files are needed.
-// Returns rect lists ({id,x,y,w,h}) so main.js can route taps.
+// Cartoon cute style (user's words: 卡通可愛風): candy palette
+// (high-saturation vivid colours, 2026-12-06 restyle), cream
+// background, thick white outlines, rounded corners everywhere.
+// Balloons / arrows / bows are PNG sprites (images/, transparent
+// background) with the old Canvas shapes kept as fallback while a
+// sprite is loading or if a file is missing. No realistic military,
+// no blood. Returns rect lists ({id,x,y,w,h}) so main.js can route taps.
 
 (function (root) {
   'use strict';
@@ -21,6 +22,33 @@
   var INK = '#5b4a35';
   var MUTED = '#a08b74';
   var LINE = '#f0d9b5';
+  // Home-screen sky (Arrows-style home, docs/home-redesign-plan.md).
+  var SKY_TOP = '#6ec1f5';
+  var SKY_BOTTOM = '#d8f1ff';
+  var PINK = '#ff6b9d';
+  var GREEN_TOP = '#8be04e';
+  var GREEN_BOTTOM = '#5cb531';
+  var GOLD_DARK = '#7a5200';
+  var WHITE = '#ffffff';
+  var BOARD_BORDER = '#f3dfae';
+
+  var SPRITE_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange'];
+
+  function vGrad(ctx, x0, y0, x1, y1, c0, c1) {
+    var g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, c0);
+    g.addColorStop(1, c1);
+    return g;
+  }
+
+  function drawCloud(ctx, x, y, s) {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.arc(x, y, 18 * s, 0, Math.PI * 2);
+    ctx.arc(x + 18 * s, y - 8 * s, 14 * s, 0, Math.PI * 2);
+    ctx.arc(x + 36 * s, y, 16 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   function Renderer(ctx, W, H) {
     this.ctx = ctx;
@@ -30,6 +58,7 @@
     this.safeBottom = H;
     this.timeMs = 0;
     this.layoutCache = null;
+    this.images = {}; // loaded PNG sprites, by name (see loadSprites)
   }
 
   Renderer.prototype.roundRect = function (x, y, w, h, r) {
@@ -118,6 +147,48 @@
     c.fillRect(0, 0, this.W, this.H);
   };
 
+  // Sky background for the home screen (Arrows pattern).
+  Renderer.prototype.fillSky = function () {
+    var c = this.ctx;
+    c.fillStyle = vGrad(c, 0, 0, 0, this.H, SKY_TOP, SKY_BOTTOM);
+    c.fillRect(0, 0, this.W, this.H);
+    drawCloud(c, 30, 200, 0.7);
+    drawCloud(c, this.W - 70, 260, 0.55);
+    drawCloud(c, 40, this.H - 110, 0.6);
+    drawCloud(c, this.W - 90, this.H - 80, 0.7);
+  };
+
+  // PNG sprites (2026-12-06, candy restyle): balloon/arrow/bow x 6
+  // colours in images/, transparent background. `base` is '' in WeChat
+  // (paths are project-root relative) and '../' in the browser preview
+  // (tools/preview.html). Images load async; until one arrives, the
+  // draw sites fall back to the Canvas shapes. A missing file never
+  // throws — its entry simply stays unset.
+  Renderer.prototype.loadSprites = function (base) {
+    var self = this;
+    SPRITE_COLORS.forEach(function (color) {
+      ['balloon', 'arrow', 'bow'].forEach(function (kind) {
+        var name = kind + '-' + color;
+        var img = null;
+        if (typeof wx !== 'undefined' && wx.createImage) img = wx.createImage();
+        else if (typeof Image !== 'undefined') img = new Image();
+        if (!img) return;
+        img.onload = function () { self.images[name] = img; };
+        img.onerror = function () { /* keep the Canvas fallback live */ };
+        img.src = (base || '') + 'images/' + name + '.png';
+      });
+    });
+  };
+
+  // The loaded image for a sprite name, or null while it is loading
+  // or if the file is missing. Every draw site checks this helper —
+  // never draw an incomplete image.
+  Renderer.prototype.sprite = function (name) {
+    var img = this.images && this.images[name];
+    if (img && img.complete && img.naturalWidth > 0) return img;
+    return null;
+  };
+
   // Smiley face inside a balloon: two dot eyes + a smile arc.
   Renderer.prototype.smiley = function (cx, cy, r, big) {
     var c = this.ctx;
@@ -179,6 +250,10 @@
     c.fill();
   };
 
+  // PNG sprite first, Canvas shape as fallback (see loadSprites).
+  // Rings, HP bar and the 「剩 X 箭」 label stay Canvas-drawn: they
+  // are UI, not sprite art. The ring is sized to the sprite, not to
+  // the old circle radius, so it hugs the sprite's edge.
   Renderer.prototype.drawBalloon = function (b, lay, shootable, hinted) {
     var c = this.ctx;
     var t = this.timeMs || 0;
@@ -187,7 +262,52 @@
     var cx = lay.boardX + (b.x + b.w / 2) * lay.cell;
     var cy = lay.boardY + (b.y + b.h / 2) * lay.cell + bob;
     var col = LevelData.COLORS[b.color];
+    var img = this.sprite('balloon-' + b.color);
     c.globalAlpha = shootable ? 1 : 0.45;
+    if (img) {
+      if (b.type === 'big') {
+        var size = lay.cell * 1.84; // fills the 2x2 footprint
+        c.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+        c.globalAlpha = 1;
+        if (shootable || hinted) {
+          var bigPulse = hinted ? 2 + Math.sin(t / 140) * 2 : 0;
+          c.strokeStyle = hinted ? '#ffd54f' : '#ffffff';
+          c.lineWidth = 4;
+          c.beginPath(); c.arc(cx, cy, size / 2 + 3 + bigPulse, 0, Math.PI * 2); c.stroke();
+          c.lineWidth = 1;
+        }
+        // HP bar above the sprite.
+        var barW = size * 0.9;
+        c.fillStyle = 'rgba(0,0,0,.22)';
+        this.roundRect(cx - barW / 2, cy - size / 2 - 14, barW, 8, 4); c.fill();
+        c.fillStyle = '#ffffff';
+        this.roundRect(cx - barW / 2, cy - size / 2 - 14, barW * (b.hp / b.maxHp), 8, 4); c.fill();
+        // 「剩 X 箭」 on a small white pill over the lower sprite
+        // (kept off the smile, as in the gameplay mockup).
+        var label = '剩 ' + b.hp + ' 箭';
+        c.font = 'bold 15px sans-serif';
+        var tw = c.measureText ? c.measureText(label).width : 52;
+        var pw = tw + 16;
+        c.fillStyle = 'rgba(255,255,255,.92)';
+        this.roundRect(cx - pw / 2, cy + size * 0.22, pw, 22, 11); c.fill();
+        c.fillStyle = '#5b4a35'; c.textAlign = 'center';
+        c.fillText(label, cx, cy + size * 0.22 + 16);
+      } else {
+        var ssize = lay.cell * 0.92;
+        c.drawImage(img, cx - ssize / 2, cy - ssize / 2, ssize, ssize);
+        c.globalAlpha = 1;
+        if (shootable || hinted) {
+          var pulse = hinted ? 1.5 + Math.sin(t / 140) * 1.5 : 0;
+          c.strokeStyle = hinted ? '#ffd54f' : '#ffffff';
+          c.lineWidth = 3;
+          c.beginPath(); c.arc(cx, cy, ssize / 2 + 2 + pulse, 0, Math.PI * 2); c.stroke();
+          c.lineWidth = 1;
+        }
+      }
+      c.globalAlpha = 1;
+      return;
+    }
+    // Canvas fallback (sprite not loaded / file missing).
     if (b.type === 'big') {
       // Fits inside its 2x2 footprint without overlapping the small
       // balloons in the neighbouring cells.
@@ -201,10 +321,10 @@
       c.fillStyle = 'rgba(255,255,255,.55)';
       c.beginPath(); c.arc(cx - r * 0.3, cy - r * 0.3, r * 0.2, 0, Math.PI * 2); c.fill();
       if (shootable || hinted) {
-        var bigPulse = hinted ? 2 + Math.sin(t / 140) * 2 : 0;
+        var bigPulse2 = hinted ? 2 + Math.sin(t / 140) * 2 : 0;
         c.strokeStyle = hinted ? '#ffd54f' : '#ffffff';
-        c.lineWidth = hinted ? 4 : 4;
-        c.beginPath(); c.arc(cx, cy, r + 3 + bigPulse, 0, Math.PI * 2); c.stroke();
+        c.lineWidth = 4;
+        c.beginPath(); c.arc(cx, cy, r + 3 + bigPulse2, 0, Math.PI * 2); c.stroke();
         c.lineWidth = 1;
       }
       this.smiley(cx, cy - r * 0.08, r, true);
@@ -226,10 +346,10 @@
       c.fillStyle = 'rgba(255,255,255,.55)';
       c.beginPath(); c.arc(cx - sr * 0.3, cy - sr * 0.3, sr * 0.22, 0, Math.PI * 2); c.fill();
       if (shootable || hinted) {
-        var pulse = hinted ? 1.5 + Math.sin(t / 140) * 1.5 : 0;
+        var pulse2 = hinted ? 1.5 + Math.sin(t / 140) * 1.5 : 0;
         c.strokeStyle = hinted ? '#ffd54f' : '#ffffff';
         c.lineWidth = 3;
-        c.beginPath(); c.arc(cx, cy, sr + 2 + pulse, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(cx, cy, sr + 2 + pulse2, 0, Math.PI * 2); c.stroke();
         c.lineWidth = 1;
       }
       this.smiley(cx, cy, sr, false);
@@ -237,8 +357,27 @@
     c.globalAlpha = 1;
   };
 
+  // PNG sprite first, Canvas bow as fallback. When an ammo count is
+  // shown, the sprite is kept in the upper 72% of the box so the
+  // ×N箭 label at the bottom never overlaps it (the old mockup bug).
   Renderer.prototype.drawBow = function (x, y, w, h, color, ammo) {
     var c = this.ctx;
+    var img = this.sprite('bow-' + color);
+    if (img) {
+      if (ammo !== undefined && ammo !== null) {
+        var s = Math.min(w, h * 0.72);
+        c.drawImage(img, x + (w - s) / 2, y + 2, s, s);
+      } else {
+        var s2 = Math.min(w, h) * 0.92;
+        c.drawImage(img, x + (w - s2) / 2, y + (h - s2) / 2, s2, s2);
+      }
+      if (ammo !== undefined && ammo !== null) {
+        c.fillStyle = INK; c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+        c.fillText('×' + ammo + '箭', x + w / 2, y + h - 4);
+      }
+      return;
+    }
+    // Canvas fallback (sprite not loaded / file missing).
     var col = LevelData.COLORS[color];
     c.strokeStyle = col.dark; c.lineWidth = 3;
     c.beginPath(); c.arc(x + w * 0.28, y + h / 2, h * 0.38, -1.1, 1.1); c.stroke();
@@ -257,68 +396,125 @@
   };
 
   // ---- screens ----
+  // Home screen, Arrows pattern (docs/home-redesign-plan.md).
+  // Sky + clouds, settings gear top-left, total-stars pill top-right,
+  // bubbly gradient title, one-line tagline, big green PLAY, white
+  // 选关 pill centred with the orange 规则 pill at the far left on
+  // the same row, sound pill below, decorative candy balloon PNGs.
+  // NO level preview (user decision 2026-12-06: 主頁有個開始遊戲，
+  // 不用預視關卡) — no card, no mini board, no 第 N 關 pill, no
+  // per-level stars on home. PLAY label keeps the user's "繼續第 N 關"
+  // wording when progress is past level 1.
   Renderer.prototype.drawHome = function (progress, nextLevelId, soundOn) {
     var c = this.ctx, W = this.W, H = this.H;
     var self = this;
-    var short = H < 700;
     var t = this.timeMs || 0;
-    this.clear();
-    // decorative floating balloons (drawn smiles, no emoji)
+    var topY = (this.safeTop || 0) + 10;
+    this.fillSky();
+    var rects = [];
+    // Settings gear, top-left (white circle, gear glyph).
+    c.fillStyle = 'rgba(120,90,40,0.16)';
+    c.beginPath(); c.arc(32, topY + 22, 20, 0, Math.PI * 2); c.fill();
+    c.fillStyle = WHITE;
+    c.beginPath(); c.arc(32, topY + 20, 20, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 1; c.stroke();
+    c.fillStyle = INK; c.font = '22px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('⚙', 32, topY + 21);
+    c.textBaseline = 'alphabetic';
+    rects.push({ id: 'settings', x: 12, y: topY, w: 40, h: 40 });
+    // Total stars pill, top-right.
+    var total = LevelData.totalStars(progress && progress.stars);
+    var pillW = 88;
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    this.roundRect(W - 12 - pillW, topY + 4, pillW, 32, 16); c.fill();
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 1; c.stroke();
+    c.fillStyle = GOLD_DARK; c.font = 'bold 17px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('★ ' + total, W - 12 - pillW / 2, topY + 21);
+    c.textBaseline = 'alphabetic';
+    // Bubbly gradient title.
+    var titleY = topY + 62;
+    c.font = 'bold 30px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 6; c.strokeStyle = 'rgba(255,255,255,0.9)';
+    c.strokeText('射箭消除', W / 2, titleY);
+    c.fillStyle = vGrad(c, W / 2 - 110, 0, W / 2 + 110, 0, PINK, '#ff9f43');
+    c.fillText('射箭消除', W / 2, titleY);
+    c.lineWidth = 1; c.textBaseline = 'alphabetic';
+    // Tagline, one line only.
+    c.fillStyle = MUTED; c.font = '15px sans-serif'; c.textAlign = 'center';
+    c.fillText('撳色 · 放弓 · 箭自己射爆氣球', W / 2, titleY + 34);
+    // Big green PLAY button.
+    var playW = Math.min(W - 96, 260);
+    var playX = (W - playW) / 2;
+    var playY = titleY + 76;
+    var playLabel = nextLevelId > 1 ? '▶ 繼續第 ' + nextLevelId + ' 關' : '▶ 開始遊戲';
+    c.fillStyle = 'rgba(120,90,40,0.16)';
+    this.roundRect(playX, playY + 4, playW, 64, 32); c.fill();
+    c.fillStyle = vGrad(c, playX, playY, playX, playY + 64, GREEN_TOP, GREEN_BOTTOM);
+    this.roundRect(playX, playY, playW, 64, 32); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 2; c.stroke(); c.lineWidth = 1;
+    c.fillStyle = WHITE; c.font = 'bold 22px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(playLabel, W / 2, playY + 33);
+    c.textBaseline = 'alphabetic';
+    rects.push({ id: 'play', x: playX, y: playY, w: playW, h: 64 });
+    // Level-select pill (white, centred) + rules pill (orange, far
+    // left, same row as 选关）. Narrow phones (<375px): shrink both
+    // pills, or the centred 选关 would overlap the 规则 pill at x=12
+    // (at 360px the 150px pill starts at x=105, inside 规则's 12..112).
+    var selW = W < 375 ? 130 : 150;
+    var selX = (W - selW) / 2;
+    var selY = playY + 78;
+    c.fillStyle = 'rgba(120,90,40,0.16)';
+    this.roundRect(selX, selY + 3, selW, 46, 23); c.fill();
+    c.fillStyle = WHITE;
+    this.roundRect(selX, selY, selW, 46, 23); c.fill();
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 1; c.stroke();
+    c.fillStyle = INK; c.font = 'bold 18px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('选关', W / 2, selY + 24);
+    c.textBaseline = 'alphabetic';
+    rects.push({ id: 'select', x: selX, y: selY, w: selW, h: 46 });
+    var ruleW = W < 375 ? 80 : 100, ruleX = 12, ruleY = selY;
+    c.fillStyle = 'rgba(120,90,40,0.16)';
+    this.roundRect(ruleX, ruleY + 3, ruleW, 46, 23); c.fill();
+    c.fillStyle = '#ff9f43';
+    this.roundRect(ruleX, ruleY, ruleW, 46, 23); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1; c.stroke();
+    c.fillStyle = WHITE; c.font = 'bold 18px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('规则', ruleX + ruleW / 2, ruleY + 24);
+    c.textBaseline = 'alphabetic';
+    rects.push({ id: 'rules', x: ruleX, y: ruleY, w: ruleW, h: 46 });
+    // Sound pill, one row below 选关/规则.
+    var soundW = 150, soundX = (W - soundW) / 2, soundY = selY + 60;
+    c.fillStyle = 'rgba(120,90,40,0.16)';
+    this.roundRect(soundX, soundY + 3, soundW, 46, 23); c.fill();
+    c.fillStyle = WHITE;
+    this.roundRect(soundX, soundY, soundW, 46, 23); c.fill();
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 1; c.stroke();
+    c.fillStyle = INK; c.font = 'bold 18px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('音效：' + (soundOn ? '開' : '關'), W / 2, soundY + 24);
+    c.textBaseline = 'alphabetic';
+    rects.push({ id: 'sound', x: soundX, y: soundY, w: soundW, h: 46 });
+    // Decorative candy balloon PNGs in the space below (no tap
+    // rects; skipped while the sprites are still loading).
     var deco = [
-      { x: W * 0.16, y: this.safeTop + (short ? 32 : 52), color: 'red', r: short ? 22 : 30 },
-      { x: W * 0.84, y: this.safeTop + (short ? 26 : 44), color: 'blue', r: short ? 19 : 26 },
-      { x: W * 0.5, y: this.safeTop + (short ? 16 : 26), color: 'yellow', r: short ? 16 : 22 },
+      { x: W * 0.18, y: H - 170, color: 'red', s: 90 },
+      { x: W * 0.82, y: H - 190, color: 'blue', s: 80 },
+      { x: W * 0.5, y: H - 110, color: 'yellow', s: 70 },
     ];
     deco.forEach(function (d, i) {
-      var bob = Math.sin(t / 900 + i * 1.7) * 2;
-      var dy = d.y + bob;
-      c.fillStyle = LevelData.COLORS[d.color].main;
-      c.beginPath(); c.arc(d.x, dy, d.r, 0, Math.PI * 2); c.fill();
-      c.fillStyle = 'rgba(255,255,255,.5)';
-      c.beginPath(); c.arc(d.x - d.r * 0.3, dy - d.r * 0.3, d.r * 0.2, 0, Math.PI * 2); c.fill();
-      self.smiley(d.x, dy, d.r * 0.9, false);
+      var img = self.sprite('balloon-' + d.color);
+      if (!img) return;
+      var bob = Math.sin(t / 900 + i * 1.7) * 3;
+      c.drawImage(img, d.x - d.s / 2, d.y - d.s / 2 + bob, d.s, d.s);
     });
-    var cardW = Math.min(W - 32, 420);
-    var cardX = (W - cardW) / 2;
-    var cardY = this.safeTop + (short ? 66 : 96);
-    var cardH = short ? 196 : 236;
-    c.fillStyle = PANEL; c.strokeStyle = LINE; c.lineWidth = 2;
-    this.roundRect(cardX, cardY, cardW, cardH, 24); c.fill(); c.stroke(); c.lineWidth = 1;
-
-    // Little drawn bow above the title.
-    this.drawBow(W / 2 - 48, cardY + (short ? 10 : 14), 96, short ? 38 : 44, 'red', null);
-
-    c.fillStyle = INK; c.font = 'bold ' + (short ? 30 : 34) + 'px sans-serif'; c.textAlign = 'center';
-    c.fillText('射箭消除', W / 2, cardY + (short ? 82 : 92));
-    c.fillStyle = MUTED; c.font = (short ? 13 : 14) + 'px sans-serif';
-    c.fillText('撳色 · 放弓 · 箭自己射爆氣球', W / 2, cardY + (short ? 108 : 122));
-    c.fillText('只射最底行 · 大氣球要射好多箭', W / 2, cardY + (short ? 130 : 146));
-    var stars = LevelData.totalStars(progress.stars);
-    c.fillStyle = '#f5a623'; c.font = 'bold ' + (short ? 16 : 18) + 'px sans-serif';
-    c.fillText('★ ' + stars + ' / 30', W / 2, cardY + (short ? 158 : 180));
-    c.fillStyle = MUTED; c.font = '12px sans-serif';
-    c.fillText('10 關 · 越嚟越多色 · 無排隊', W / 2, cardY + (short ? 180 : 207));
-
-    var rects = [];
-    var btnW = Math.min(260, W - 72), btnX = (W - btnW) / 2;
-    var btnH = short ? 42 : 52;
-    var gap = short ? 10 : 12;
-    var y = cardY + cardH + (short ? 16 : 24);
-    var playLabel = nextLevelId > 1 ? '▶ 繼續第 ' + nextLevelId + ' 關' : '▶ 開始遊戲';
-    this.button(btnX, y, btnW, btnH, playLabel,
-      { bg: '#ff8a80', color: '#ffffff', border: '#e57373', font: short ? 17 : 19 });
-    rects.push({ id: 'play', x: btnX, y: y, w: btnW, h: btnH });
-    y += btnH + gap;
-    this.button(btnX, y, btnW, btnH - 4, '選關', {});
-    rects.push({ id: 'select', x: btnX, y: y, w: btnW, h: btnH - 4 });
-    y += btnH - 4 + gap;
-    this.button(btnX, y, btnW, btnH - 4, '規則', { bg: '#ffe082', border: '#ffd54f' });
-    rects.push({ id: 'rules', x: btnX, y: y, w: btnW, h: btnH - 4 });
-    y += btnH - 4 + gap;
-    this.button(btnX, y, btnW, btnH - 4, '音效：' + (soundOn ? '開' : '關'), {});
-    rects.push({ id: 'sound', x: btnX, y: y, w: btnW, h: btnH - 4 });
     c.fillStyle = MUTED; c.font = '12px sans-serif'; c.textAlign = 'center';
-    c.fillText('休閒益智 · 廣告只係激勵影片，唔會中途彈出', W / 2, H - 16);
+    c.fillText('休閒益智 · 廣告只係激勵影片，唔會中途彈出', W / 2, H - 24);
     return rects;
   };
 
@@ -411,18 +607,24 @@
       c.globalAlpha = 1;
     });
 
-    // flying arrows
+    // flying arrows — PNG sprite (256x64, 4:1) rotated to the flight
+    // angle, Canvas arrow as fallback. The faint trail stays Canvas.
     game.projectiles.forEach(function (p) {
       var x = p.sx + (p.tx - p.sx) * p.t;
       var y = p.sy + (p.ty - p.sy) * p.t;
       var ang = Math.atan2(p.ty - p.sy, p.tx - p.sx);
+      var img = self.sprite('arrow-' + p.color);
       c.save(); c.translate(x, y); c.rotate(ang);
       c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = 3;
       c.beginPath(); c.moveTo(-26, 0); c.lineTo(0, 0); c.stroke();
-      c.strokeStyle = LevelData.COLORS[p.color].dark; c.lineWidth = 3;
-      c.beginPath(); c.moveTo(-22, 0); c.lineTo(6, 0); c.stroke();
-      c.fillStyle = LevelData.COLORS[p.color].dark;
-      c.beginPath(); c.moveTo(16, 0); c.lineTo(4, -6); c.lineTo(4, 6); c.closePath(); c.fill();
+      if (img) {
+        c.drawImage(img, -28, -8, 56, 14);
+      } else {
+        c.strokeStyle = LevelData.COLORS[p.color].dark; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-22, 0); c.lineTo(6, 0); c.stroke();
+        c.fillStyle = LevelData.COLORS[p.color].dark;
+        c.beginPath(); c.moveTo(16, 0); c.lineTo(4, -6); c.lineTo(4, 6); c.closePath(); c.fill();
+      }
       c.restore();
     });
     game.bursts.forEach(function (b) {

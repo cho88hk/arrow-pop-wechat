@@ -39,7 +39,10 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 ## 畫面
 
-- **主頁**：標題、開始遊戲（下一關未解鎖嘅關）、選關、規則、音效開關。
+- **主頁**（跟巨箭風，2026-12-06 改版）：天藍漸變 + 雲、左上角設置
+  齒輪、右上角總星數、漸變大標題、綠色大「開始遊戲」、選關 + 橙色
+  規則（同一行）、音效開關。**無關卡預視**（用戶決定：主頁有開始
+  遊戲，唔使預視關卡）。設置齒輪開一個細設置頁（音效開關）。
 - **選關**：10 關格仔，鎖住嘅關灰色，過上一關先開下一關；每關顯示
   1–3 粒星。橫幅廣告只喺呢個畫面出現（無 ID 就唔出）。
 - **遊玩**：HUD（關數 / 分數 / 箭袋 + 場上弓數）、氣球板、5 格、
@@ -81,10 +84,14 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 ## 卡通可愛風
 
-- 奶油底色 `#fdf6ec`，粉彩氣球，粗白邊，全部圓角。
-- 氣球係畫出嚟嘅笑臉（兩點眼 + 微笑），唔係 emoji 文字；大氣球
-  笑臉大啲，上面有血條 +「剩幾多箭」。
-- 弓都係圓潤粗線畫，無寫實軍事、無血、無尖角。
+- 奶油底色 `#fdf6ec`，**糖果風高飽和鮮色**（2026-12-06 改版）：
+  紅 `#ff3b47`、藍 `#2f7bff`、綠 `#2fd35a`、黃 `#ffc300`、
+  紫 `#a55eff`、橙 `#ff8a00`，粗白邊 + 雙層光澤，全部圓角。
+- 氣球 / 箭 / 弓係 **PNG 圖**（`images/`，透明底，6 色 × 3 款 =
+  18 張，`tools/generate-assets.py` 生成，`tools/qa-assets.py`
+  驗過 18/18）；未 load 到或者檔案唔見嗰陣，畫布舊畫法會頂住，
+  遊戲唔會爛。大氣球上面有血條 +「剩幾多箭」白色小 pill。
+- 無寫實軍事、無血、無尖角。
 - 音效係每隻色唔同音高嘅合成短音，無音檔。
 
 ## Open in WeChat DevTools
@@ -121,14 +128,20 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
   leaving via `update(dt)` (no `setTimeout`), exhausted-colour
   auto-leave, star rule, responsive layout on phone/tablet sizes, and
   auto-play of levels 1–10 to a win (seeded boards).
+- `python3 tools/qa-assets.py` — 18/18 PNG sprites pass (RGBA, size,
+  <50KB, real transparent corners, dominant colour = candy palette).
+- Headless boot test (fake DOM/canvas): home → tap 開始遊戲 → play
+  screen, settings gear → sound toggle → back, all with no exceptions;
+  with `images/` renamed away the Canvas fallback still draws.
 - WeChat DevTools (sandbox game account): home → play → place bows →
   arrows fly and pop → stuck overlay → win overlay with 3 drawn stars.
   Checked via the wechat-devtools MCP simulator.
 
 ## Still NOT included
 
-- **GitHub:** `cho88hk/arrow-pop-wechat` (branch `main`). Pushed from
-  this iteration onward; no binary assets, all text files.
+- **GitHub:** `cho88hk/arrow-pop-wechat` (branch `main`). Text files
+  are pushed by Muse; the 18 PNG sprites are binary and must be
+  committed from VS Code by the user (see above).
 - **No appid for production, no ad unit IDs.** `project.config.json` uses
   the sandbox **game** appid for local DevTools runs; fill in the real
   appid after registration. Fill `js/wechat.js` `AD_UNITS` after creating
@@ -137,14 +150,20 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
   personal data entered. This is a NEW game: it needs its own
   mini-program account + filing, separate from 巨箭了又箭. Filing
   category: 休闲益智. Ad-only, no IAP.
-- **No binary images.** All art is Canvas-drawn; there is nothing to
-  download/commit separately (unlike Arrows' cat/heart PNG heads).
+- **PNG sprites are binary and Muse cannot push them.** The 18 sprites
+  in `images/` (plus `docs/`, `tools/generate-assets.py`,
+  `tools/qa-assets.py`) are local only — the user must commit
+  `images/*.png` from VS Code, exactly as with Arrows' cat/heart PNG
+  heads. The 3 preview mockups (`images/*-mockup.png`,
+  `images/contact-sheet.png`) are in `packOptions.ignore` and are
+  never uploaded to WeChat.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `game.json`, `game.js`, `project.config.json` | Mini-game entry + config (appid empty) |
+| `game.json`, `game.js`, `project.config.json` | Mini-game entry + config (sandbox game appid for local DevTools) |
+| `images/` | 18 candy PNG sprites (balloon/arrow/bow × 6 colours) + 3 preview mockups (ignored on upload) |
 | `js/levelData.js` | Colours, 10 levels, slots/ammo, inventory formula, star rule |
 | `js/logic.js` | Pure game logic: board gen, bottommost rule, firing, stuck/win/fail |
 | `js/renderer.js` | Canvas 2D: home / select / board / balloons / bows / overlays |
