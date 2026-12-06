@@ -1,0 +1,425 @@
+// main.js — boot + game loop + input routing for arrow-pop-wechat.
+// Plain JavaScript, no engine, no build step. Mirrors
+// arrows-wechat-native/js/main.js: canvas from wx.createCanvas() on
+// WeChat (or a <canvas> in the browser preview), frame loop with
+// requestAnimationFrame, tap routing (buttons first, then slots /
+// picker), progress save/load, interstitial every 3rd cleared level.
+// No zoom/pan here — the board always fits the screen.
+
+(function (root) {
+  'use strict';
+
+  var LevelData = (typeof require === 'function')
+    ? require('./levelData.js')
+    : root.LevelData;
+  var Logic = (typeof require === 'function')
+    ? require('./logic.js')
+    : root.Logic;
+  var Renderer = (typeof require === 'function')
+    ? require('./renderer.js').Renderer
+    : root.RendererModule.Renderer;
+  var WX = (typeof require === 'function')
+    ? require('./wechat.js')
+    : root.WeChat;
+
+  // Only auto-boot where there is a runtime to draw on (WeChat or a
+  // browser). Requiring this file from Node (e.g. for tests) does nothing.
+  var hasRuntime = (typeof wx !== 'undefined') ||
+    (typeof document !== 'undefined' && typeof window !== 'undefined');
+  if (!hasRuntime) {
+    if (typeof module !== 'undefined' && module.exports) {
+      module.exports = { hasRuntime: false };
+    }
+    return;
+  }
+
+  // ---- canvas ----
+  var info = WX.getSystemInfo();
+  var W = info.windowWidth;
+  var H = info.windowHeight;
+  var DPR = info.pixelRatio || 1;
+  var safeTop = info.safeArea ? info.safeArea.top : 0;
+  var canvas;
+  var ctx;
+  if (typeof wx !== 'undefined' && wx.createCanvas) {
+    canvas = wx.createCanvas();
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx = canvas.getContext('2d');
+  } else {
+    canvas = document.createElement('canvas');
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.style.display = 'block';
+    canvas.style.touchAction = 'none';
+    document.body.style.margin = '0';
+    document.body.style.background = '#fdf6ec';
+    document.body.appendChild(canvas);
+    ctx = canvas.getContext('2d');
+  }
+
+  var renderer = new Renderer(ctx, W, H);
+  renderer.safeTop = Math.max(safeTop || 0, 50);
+  var progress = WX.loadProgress();
+  var clearedCount = 0;
+
+  var screen = 'home'; // 'home' | 'select' | 'rules' | 'play' | 'cleared' | 'failed'
+  var game = null;      // Logic game state, or null outside play
+  var currentLevelId = 1;
+  var stuckDismissed = false;
+  var prevGameStatus = 'play';
+
+  var homeRects = [];
+  var selectRects = [];
+  var overlayRects = [];
+  var slotRects = [];
+  var pickRects = [];
+  var barRects = [];
+
+  // Position adapter for Logic.update / fireOnce: slot centres and
+  // balloon centres in canvas (CSS) coordinates, from the renderer layout.
+  function posAdapter() {
+    var lay = renderer.layoutCache || renderer.layoutForLevel(game.level);
+    return {
+      slotPos: function (i) { return renderer.slotPos(i, lay); },
+      targetPos: function (b) { return renderer.targetPos(b, lay); },
+    };
+  }
+
+  function inventoryLeft(g) {
+    var n = 0;
+    Object.keys(g.inventory).forEach(function (c) { n += g.inventory[c] || 0; });
+    return n;
+  }
+
+  function startLevel(levelId) {
+    var level = LevelData.levelById(levelId);
+    if (!level) return;
+    currentLevelId = levelId;
+    game = Logic.createGame(level);
+    stuckDismissed = false;
+    prevGameStatus = 'play';
+    screen = 'play';
+    WX.hideBanner();
+    WX.setupShare();
+  }
+
+  function showHome() {
+    screen = 'home';
+    game = null;
+    WX.hideBanner();
+  }
+
+  function showSelect() {
+    screen = 'select';
+    game = null;
+    WX.showBanner(); // banner only on the level-select screen
+  }
+
+  function nextLevelId() {
+    return Math.min(progress.unlockedLevel || 1, LevelData.LEVELS.length);
+  }
+
+  function onWin() {
+    var stars = LevelData.starsForLevel(inventoryLeft(game), game.stuckEver);
+    progress.unlockedLevel = Math.max(progress.unlockedLevel || 1, currentLevelId + 1);
+    if (currentLevelId >= LevelData.LEVELS.length) {
+      progress.unlockedLevel = LevelData.LEVELS.length;
+    }
+    progress.stars[currentLevelId] = Math.max(progress.stars[currentLevelId] || 0, stars);
+    WX.saveProgress(progress);
+    clearedCount += 1;
+    screen = 'cleared';
+    WX.playClear();
+    if (clearedCount % 3 === 0) WX.showInterstitial(); // every 3rd cleared level
+  }
+
+  function onFail() {
+    screen = 'failed';
+    WX.playFail();
+  }
+
+  // ---- rewarded grants (free while no ad unit is configured) ----
+  function grantHint() {
+    var t = Logic.hint(game);
+    if (!t) { WX.toast('暫無可提示的氣球'); return; }
+    WX.toast('提示：留意金色圈');
+  }
+
+  function onHintButton() {
+    if (!game) return;
+    if (!WX.AD_UNITS.rewardedVideo) {
+      WX.toast('提示（廣告未配置，免費體驗）');
+      grantHint();
+      return;
+    }
+    WX.showRewardedVideo().then(function (watched) {
+      if (watched) grantHint();
+      else WX.toast('看完廣告才能獲得提示');
+    });
+  }
+
+  function grantBow() {
+    if (!game) return;
+    var color = game.selected;
+    if (!color) {
+      var shootable = Logic.shootableTargets(game);
+      color = shootable.length ? shootable[0].color
+        : (Object.keys(game.inventory)[0] || 'red');
+    }
+    Logic.grantBow(game, color);
+    WX.playTap();
+  }
+
+  function onAddBowButton() {
+    if (!game) return;
+    if (!WX.AD_UNITS.rewardedVideo) {
+      WX.toast('送多一把弓（廣告未配置，免費體驗）');
+      grantBow();
+      return;
+    }
+    WX.showRewardedVideo().then(function (watched) {
+      if (watched) grantBow();
+      else WX.toast('看完廣告才能獲得多一把弓');
+    });
+  }
+
+  // ---- input ----
+  function hit(rects, x, y) {
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i];
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+    }
+    return null;
+  }
+
+  function handleTap(x, y) {
+    if (screen === 'home') {
+      var h = hit(homeRects, x, y);
+      if (h === 'play') startLevel(nextLevelId());
+      else if (h === 'select') showSelect();
+      else if (h === 'rules') screen = 'rules';
+      else if (h === 'sound') {
+        var s = WX.loadSettings();
+        s.sound = !s.sound;
+        WX.saveSettings(s);
+        if (s.sound) WX.playTap();
+      }
+      return;
+    }
+    if (screen === 'select') {
+      var sel = hit(selectRects, x, y);
+      if (sel === 'back') showHome();
+      else if (sel && sel.indexOf('level:') === 0) {
+        startLevel(parseInt(sel.slice(6), 10));
+      }
+      return;
+    }
+    if (screen === 'rules') {
+      var rl = hit(overlayRects, x, y);
+      if (rl === 'rulesBack') screen = 'home';
+      return;
+    }
+    if (screen === 'cleared') {
+      var cl = hit(overlayRects, x, y);
+      if (cl === 'next') {
+        var next = currentLevelId + 1;
+        if (next <= LevelData.LEVELS.length) startLevel(next);
+        else showSelect();
+      } else if (cl === 'share') WX.shareLevel(currentLevelId);
+      else if (cl === 'select') showSelect();
+      return;
+    }
+    if (screen === 'failed') {
+      var f = hit(overlayRects, x, y);
+      if (f === 'restart') startLevel(currentLevelId);
+      else if (f === 'select') showSelect();
+      return;
+    }
+    // screen === 'play'
+    if (!game) return;
+    // Stuck overlay first: its buttons win over the board.
+    if (game.status === 'stuck' && !stuckDismissed) {
+      var st = hit(overlayRects, x, y);
+      if (st === 'gotit') { stuckDismissed = true; return; }
+      if (st === 'restart') { startLevel(currentLevelId); return; }
+      return;
+    }
+    var p = hit(pickRects, x, y);
+    if (p && p.indexOf('pick:') === 0) {
+      var color = p.slice(5);
+      if (Logic.selectColor(game, color)) WX.playTap();
+      else { WX.playBlocked(); WX.vibrateBlocked(); }
+      return;
+    }
+    var sl = hit(slotRects, x, y);
+    if (sl && sl.indexOf('slot:') === 0) {
+      var res = Logic.tapSlot(game, parseInt(sl.slice(5), 10));
+      if (res === 'placed') WX.playTap();
+      else if (res === 'removed') WX.playTap();
+      else { WX.playBlocked(); WX.vibrateBlocked(); }
+      if (game.status === 'play') stuckDismissed = false;
+      return;
+    }
+    var b = hit(barRects, x, y);
+    if (!b) return;
+    if (b === 'home') showHome();
+    else if (b === 'restart') startLevel(currentLevelId);
+    else if (b === 'hint') onHintButton();
+    else if (b === 'addbow') onAddBowButton();
+  }
+
+  var tapStart = null; // { id, x, y, t } — a tap that started on the canvas
+  function onDown(id, x, y) { tapStart = { id: id, x: x, y: y, t: Date.now() }; }
+  function onMove(id, x, y) {
+    if (tapStart && tapStart.id === id) {
+      if (Math.hypot(x - tapStart.x, y - tapStart.y) > 10) tapStart = null;
+    }
+  }
+  function onUp(id, x, y) {
+    if (tapStart && tapStart.id === id) {
+      if (Date.now() - tapStart.t < 500) handleTap(x, y);
+      tapStart = null;
+    }
+  }
+
+  if (typeof wx !== 'undefined' && wx.onTouchStart) {
+    wx.onTouchStart(function (e) {
+      for (var i = 0; i < e.touches.length; i++) {
+        var t = e.touches[i];
+        onDown(t.identifier, t.clientX, t.clientY);
+      }
+    });
+    wx.onTouchMove(function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        onMove(t.identifier, t.clientX, t.clientY);
+      }
+    });
+    wx.onTouchEnd(function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        onUp(t.identifier, t.clientX, t.clientY);
+      }
+    });
+    wx.onTouchCancel(function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (tapStart && tapStart.id === e.changedTouches[i].identifier) tapStart = null;
+      }
+    });
+  } else {
+    var mouseDown = false;
+    canvas.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        onDown(t.identifier, t.clientX, t.clientY);
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        onMove(t.identifier, t.clientX, t.clientY);
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchend', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        onUp(t.identifier, t.clientX, t.clientY);
+      }
+    });
+    canvas.addEventListener('mousedown', function (e) { mouseDown = true; onDown('mouse', e.clientX, e.clientY); });
+    canvas.addEventListener('mousemove', function (e) { if (mouseDown) onMove('mouse', e.clientX, e.clientY); });
+    canvas.addEventListener('mouseup', function (e) { mouseDown = false; onUp('mouse', e.clientX, e.clientY); });
+  }
+
+  // ---- frame loop ----
+  var lastT = Date.now();
+  var raf = (typeof requestAnimationFrame === 'function')
+    ? requestAnimationFrame
+    : function (cb) { setTimeout(function () { cb(Date.now()); }, 16); };
+
+  function frame() {
+    var now = Date.now();
+    var dt = Math.min((now - lastT) / 1000, 0.1);
+    lastT = now;
+
+    // Game tick (play screen only): firing + flying arrows.
+    if (screen === 'play' && game) {
+      var prevProj = game.projectiles.length;
+      var hits = Logic.update(game, dt, posAdapter());
+      if (game.projectiles.length > prevProj) {
+        for (var pi = prevProj; pi < game.projectiles.length; pi++) {
+          WX.playShoot(LevelData.COLORS[game.projectiles[pi].color].freq);
+        }
+      }
+      hits.forEach(function (h) {
+        WX.playPop(LevelData.COLORS[h.color].freq);
+      });
+      if (prevGameStatus !== 'stuck' && game.status === 'stuck') stuckDismissed = false;
+      prevGameStatus = game.status;
+      if (game.status === 'win') onWin();
+      else if (game.status === 'fail') onFail();
+    }
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    homeRects = [];
+    selectRects = [];
+    overlayRects = [];
+    slotRects = [];
+    pickRects = [];
+    barRects = [];
+
+    if (screen === 'home') {
+      homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
+    } else if (screen === 'select') {
+      selectRects = renderer.drawLevelSelect(progress);
+    } else if (screen === 'rules') {
+      homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
+      overlayRects = renderer.drawOverlay('規則', [
+        '下面揀一隻色嘅弓，撳空格放上去',
+        '弓會自己射最底行嘅同色氣球',
+        '上面嘅氣球俾下面擋住，射唔到',
+        '每把弓得 3 支箭，打完自動走',
+        '大氣球佔 2×2 格，要射好多箭',
+        '卡住咗就撳格拎走一把弓',
+      ], [{ id: 'rulesBack', label: '返回' }]);
+    } else if (game) {
+      var drawn = renderer.drawPlay(game);
+      slotRects = drawn.slotRects;
+      pickRects = drawn.pickRects;
+      barRects = drawn.barRects;
+      if (screen === 'cleared') {
+        var stars = progress.stars[currentLevelId] || 1;
+        var starStr = '';
+        for (var si = 0; si < stars; si++) starStr += '★';
+        overlayRects = renderer.drawOverlay(
+          '過關！ ' + starStr,
+          ['分數 ' + game.score, '第 ' + currentLevelId + ' 關完成'],
+          [{ id: 'next', label: '下一關' }, { id: 'share', label: '分享' }, { id: 'select', label: '選關' }]);
+      } else if (screen === 'failed') {
+        overlayRects = renderer.drawOverlay(
+          '弓用晒喇',
+          ['仲有氣球未爆', '重開再試一次'],
+          [{ id: 'restart', label: '重開' }, { id: 'select', label: '選關' }]);
+      } else if (game.status === 'stuck' && !stuckDismissed) {
+        overlayRects = renderer.drawOverlay(
+          '卡住咗',
+          ['格入面嘅弓，顏色唔啱最底行', '撳格拎走一把，再放啱色嗰把'],
+          [{ id: 'gotit', label: '知道了' }, { id: 'restart', label: '重開' }]);
+      }
+    }
+
+    raf(frame);
+  }
+
+  WX.setupShare();
+  raf(frame);
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { startLevel: startLevel, showHome: showHome, showSelect: showSelect };
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

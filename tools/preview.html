@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>射箭消除 — browser preview (dev only)</title>
+</head>
+<body>
+<!-- Dev-only preview: loads the same js/ files the mini-game ships, so
+     gameplay can be checked in a desktop browser without WeChat DevTools.
+     `wx` is undefined here, so wechat.js falls back to in-memory storage
+     and no-op ads. DO NOT ship this file in the mini-game package. -->
+<script>
+  // Minimal CommonJS shim: each js/*.js file assigns to module.exports;
+  // the inline script after it copies that onto the window global the
+  // next file expects (LevelData, Logic, ...).
+  window.module = { exports: {} };
+</script>
+<script src="../js/levelData.js"></script>
+<script>window.LevelData = window.module.exports; window.module = { exports: {} };</script>
+<script src="../js/logic.js"></script>
+<script>window.Logic = window.module.exports; window.module = { exports: {} };</script>
+<script src="../js/renderer.js"></script>
+<script>window.RendererModule = window.module.exports; window.module = { exports: {} };</script>
+<script src="../js/wechat.js"></script>
+<script>window.WeChat = window.module.exports; window.module = { exports: {} };</script>
+<script src="../js/main.js"></script>
+</body>
+</html>
