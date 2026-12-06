@@ -15,9 +15,19 @@
 //   bottommost rule across both of their columns.
 // - A flying arrow reserves its target so two bows never target the
 //   same balloon. On arrival: +10 per hit, big pop adds +40 (= +50).
-// - Win = all balloons cleared. Fail = no bows left anywhere
-//   (inventory + slots) with balloons remaining. Stuck = slots full
-//   of non-matching bows (or no matching bow can be placed) while a
+// - Refill (2026-12-06): each level holds extra SMALL balloons in
+//   per-column reserve queues (level.reserve, dealt round-robin
+//   after a shuffle). When a balloon pops, the small balloons above
+//   it in that column slide down one cell (fall animation ~0.25s,
+//   driven by update(dt)); a reserve balloon drops in from above
+//   the board at the top of the column. Big balloons are heavy and
+//   never move; the small balloons above/below them still settle
+//   around them. The board stays full until a column's reserve
+//   runs out.
+// - Win = all visible balloons cleared AND every reserve empty.
+//   Fail = no bows left anywhere (inventory + slots) with balloons
+//   remaining (visible or reserve). Stuck = slots full of
+//   non-matching bows (or no matching bow can be placed) while a
 //   shootable target exists that no placed bow can hit.
 // - When a colour has no balloons left anywhere, bows of that colour
 //   leave the slots automatically: they could never fire again, so
@@ -104,13 +114,102 @@
       });
     });
 
-    game.inventory = LevelData.inventoryForBoard(game.board, level.colors);
+    // --- per-column reserve queues (refill) ---
+    // Colours dealt round-robin (idx % colours) then shuffled, then
+    // dealt one by one across the columns so every column gets a
+    // similar count and a mixed colour order. shift() takes the next
+    // balloon to drop in; the same seeded RNG feeds board + reserves,
+    // so a level is reproducible from its seed.
+    game.reserves = {};
+    game.reserveLeft = 0;
+    var reserveN = level.reserve || 0;
+    if (reserveN > 0) {
+      var rc = [];
+      for (var ri = 0; ri < reserveN; ri++) rc.push(level.colors[ri % level.colors.length]);
+      shuffle(rc, rng);
+      for (var rx = 0; rx < level.cols; rx++) game.reserves[rx] = [];
+      rc.forEach(function (c, i) { game.reserves[i % level.cols].push(c); });
+      game.reserveLeft = reserveN;
+    }
+
+    // Inventory counts TOTAL hits (visible + reserve + big HP), so
+    // refill levels stay solvable by construction.
+    game.inventory = LevelData.inventoryForGame(game.board, game.reserves, level.colors);
     game.msg = '第 ' + level.id + ' 關：' + level.colors.length + ' 色' +
-      (level.bigHp ? ' · 大氣球要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行';
+      (level.bigHp ? ' · 大氣球要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行' +
+      (reserveN ? ' · 後備 ' + reserveN + ' 粒' : '');
     return game;
   }
 
   function remaining(game) { return game.board.filter(function (b) { return b.alive; }); }
+
+  // Balloons still to come, visible + reserve (for the HUD and win).
+  function reserveLeft(game) {
+    var n = 0;
+    if (game.reserves) {
+      Object.keys(game.reserves).forEach(function (x) { n += game.reserves[x].length; });
+    }
+    return n;
+  }
+  function remainingTotal(game) { return remaining(game).length + reserveLeft(game); }
+
+  // Settle one column after a pop. The column is split into segments
+  // by any alive big balloon (heavy, never moves): small balloons
+  // compact bottom-up inside their own segment only, so nothing ever
+  // slides through the big balloon. Empty rows in a segment are then
+  // filled from that column's reserve queue — the new balloon drops
+  // in from just above its segment (from above the board for the top
+  // segment, from behind the big balloon for the segment below it).
+  // Purely logical — the fall is only visual (b.fallFrom / b.fallT,
+  // advanced by update()), so gameplay never waits for the animation.
+  // Rows are 0 (top) .. rows-1 (bottom).
+  function settleColumn(game, x) {
+    var rows = game.level.rows;
+    var bigRows = {};
+    game.board.forEach(function (b) {
+      if (b.alive && b.type === 'big' && x >= b.x && x < b.x + 2) {
+        bigRows[b.y] = true; bigRows[b.y + 1] = true;
+      }
+    });
+    // Segments: maximal runs of rows the big balloon does not occupy.
+    var segments = [];
+    var segStart = null;
+    for (var r = 0; r < rows; r++) {
+      if (bigRows[r]) {
+        if (segStart !== null) { segments.push([segStart, r - 1]); segStart = null; }
+      } else if (segStart === null) {
+        segStart = r;
+      }
+    }
+    if (segStart !== null) segments.push([segStart, rows - 1]);
+    var q = game.reserves ? game.reserves[x] : null;
+    segments.forEach(function (seg) {
+      var top = seg[0], bottom = seg[1];
+      var smalls = game.board.filter(function (b) {
+        return b.alive && b.type === 'small' && b.x === x && b.y >= top && b.y <= bottom;
+      }).sort(function (a, b) { return a.y - b.y; });
+      // Compact bottom-up inside the segment.
+      smalls.forEach(function (b, i) {
+        var ty = bottom - (smalls.length - 1 - i);
+        if (ty !== b.y) { b.fallFrom = b.y; b.fallT = 0; b.y = ty; }
+      });
+      // Empty rows are the top of the segment; fill from the reserve.
+      var emptyCount = (bottom - top + 1) - smalls.length;
+      for (var e = 0; e < emptyCount; e++) {
+        if (!q || !q.length) break;
+        var row = top + e;
+        var color = q.shift();
+        game.board.push({
+          type: 'small', x: x, y: row, w: 1, h: 1, color: color,
+          alive: true, hp: 1, maxHp: 1, reserved: false,
+          // Stacked above the segment: the balloon landing lowest
+          // starts highest, so they drop in one after another.
+          fallFrom: top - 1 - (emptyCount - 1 - e), fallT: 0,
+        });
+      }
+    });
+    game.reserveLeft = reserveLeft(game);
+  }
 
   function occupies(b, cx, cy) {
     return cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h;
@@ -176,7 +275,9 @@
   }
 
   function checkEnd(game) {
-    if (remaining(game).length === 0) {
+    // Win only when the board is clear AND the reserves are drained;
+    // a clear board with balloons still queued is not a win yet.
+    if (remaining(game).length === 0 && reserveLeft(game) === 0) {
       game.status = 'win';
       game.msg = '🎉 過關！分數 ' + game.score;
       return;
@@ -184,7 +285,7 @@
     var noBowsLeft = bowsLeft(game) === 0 &&
       game.slots.every(function (s) { return !s; }) &&
       game.projectiles.length === 0;
-    if (noBowsLeft) {
+    if (noBowsLeft && remainingTotal(game) > 0) {
       game.status = 'fail';
       game.msg = '弓用晒，仲有氣球剩 — 重玩本關';
       return;
@@ -279,11 +380,19 @@
   }
 
   // True while at least one alive balloon of this colour is on the
-  // board (including a big balloon's remaining HP).
+  // board (including a big balloon's remaining HP) or still queued
+  // in a reserve — a bow of that colour must not auto-leave while
+  // more of its colour is still going to drop in.
   function hasColorLeft(game, color) {
-    return game.board.some(function (b) {
+    if (game.board.some(function (b) {
       return b.alive && b.color === color;
-    });
+    })) return true;
+    if (game.reserves) {
+      return Object.keys(game.reserves).some(function (x) {
+        return game.reserves[x].indexOf(color) >= 0;
+      });
+    }
+    return false;
   }
 
   // Advance time by dt seconds: firing timer, flying arrows, bursts,
@@ -293,6 +402,14 @@
   // Returns an array of hit events { color, big, popped } for sound/score.
   function update(game, dt, pos) {
     var hits = [];
+    // Fall animation: every balloon with fallT < 1 slides toward its
+    // logical row over FALL_SECONDS. Purely visual — the logical
+    // positions already moved, so gameplay never waits for it.
+    game.board.forEach(function (b) {
+      if (b.fallT !== undefined && b.fallT < 1) {
+        b.fallT = Math.min(1, b.fallT + dt / LevelData.FALL_SECONDS);
+      }
+    });
     if (game.status === 'play') {
       game.fireTimerMs += dt * 1000;
       if (game.fireTimerMs >= LevelData.FIRE_INTERVAL_MS) {
@@ -319,6 +436,11 @@
             t.alive = false;
             game.score += LevelData.BIG_POP_BONUS;
             hits.push({ color: p.color, big: true, popped: true });
+            // The big balloon's 4 cells empty: settle both columns
+            // so the small balloons above slide down and reserves
+            // drop in from above.
+            settleColumn(game, t.x);
+            settleColumn(game, t.x + 1);
           } else {
             hits.push({ color: p.color, big: true, popped: false });
           }
@@ -327,6 +449,9 @@
           game.pops.push({ x: t.x, y: t.y, w: 1, h: 1, t: 0, color: t.color, label: '+10' });
           game.bursts.push({ x: p.tx, y: p.ty, t: 0, color: p.color, big: false });
           hits.push({ color: p.color, big: false, popped: true });
+          // Bottom balloon gone: the ones above slide down and a
+          // reserve balloon drops in from above the board.
+          settleColumn(game, t.x);
         }
         checkEnd(game);
       }
@@ -379,6 +504,9 @@
     mulberry32: mulberry32,
     createGame: createGame,
     remaining: remaining,
+    reserveLeft: reserveLeft,
+    remainingTotal: remainingTotal,
+    settleColumn: settleColumn,
     occupies: occupies,
     isShootable: isShootable,
     shootableTargets: shootableTargets,

@@ -516,8 +516,16 @@
     var t = this.timeMs || 0;
     var phase = b.x * 1.9 + b.y * 2.7 + (b.type === 'big' ? 1.7 : 0);
     var bob = Math.sin(t / 700 + phase) * (b.type === 'big' ? 2.2 : 1.4);
+    // Refill fall: while fallT < 1 the balloon slides from its old
+    // row (fallFrom, which may be negative — above the board) to its
+    // logical row, eased. The logical row never moves after the fall.
+    var vy = b.y;
+    if (b.fallFrom !== undefined && b.fallT !== undefined && b.fallT < 1) {
+      var e = 1 - Math.pow(1 - b.fallT, 3); // easeOutCubic
+      vy = b.fallFrom + (b.y - b.fallFrom) * e;
+    }
     var cx = lay.boardX + (b.x + b.w / 2) * lay.cell;
-    var cy = lay.boardY + (b.y + b.h / 2) * lay.cell + bob;
+    var cy = lay.boardY + (vy + b.h / 2) * lay.cell + bob;
     var col = LevelData.COLORS[b.color];
     var img = this.sprite('balloon-' + b.color);
     var alpha = shootable ? 1 : 0.72;
@@ -859,6 +867,15 @@
     var sc = '分數 ' + game.score;
     var scW = this.measure(sc, lvFont) + 30;
     this.chip(x1 - scW, y, scW, 32, sc, 'rgba(255,246,214,0.98)', GOLD_DARK);
+    // Remaining balloons (visible + reserve) in the middle, so the
+    // player can see a refill level is longer than the board. Only
+    // drawn when it fits between the two chips with room to spare.
+    var rm = '剩 ' + Logic.remainingTotal(game) + ' 粒';
+    var rmW = this.measure(rm, lvFont) + 30;
+    var rmX = (x0 + x1 - rmW) / 2;
+    if (rmX - 8 >= x0 + lvW && rmX + rmW + 8 <= x1 - scW) {
+      this.chip(rmX, y, rmW, 32, rm, 'rgba(255,255,255,0.92)', '#2f6b9a');
+    }
   };
 
   // Play screen: board + slots + picker + bottom dock.
@@ -889,13 +906,22 @@
       lay.boardW + pad * 2 - 10, lay.boardH + pad * 2 - 10, 25); c.stroke();
     c.lineWidth = 1;
 
-    // Balloons.
+    // Balloons, clipped to the board panel (plus a little above it,
+    // so a big balloon on the top row keeps its HP bar) so a reserve
+    // balloon dropping in from above the board slides in from behind
+    // the panel's top edge instead of drawing over the HUD.
+    c.save();
+    c.beginPath();
+    c.rect(lay.boardX - pad, lay.boardY - pad - 24,
+      lay.boardW + pad * 2, lay.boardH + pad * 2 + 24);
+    c.clip();
     game.board.forEach(function (b) {
       if (!b.alive) return;
       var shootable = Logic.isShootable(game, b);
       var hinted = game.hintTarget === b;
       self.drawBalloon(b, lay, shootable, hinted);
     });
+    c.restore();
 
     // Floating +10 labels, with a white outline for readability.
     game.pops.forEach(function (p) {

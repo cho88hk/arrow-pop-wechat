@@ -24,6 +24,7 @@ function boardCells(game) {
   const seen = {};
   let n = 0;
   game.board.forEach((b) => {
+    if (!b.alive) return; // dead balloons (popped, not yet settled) hold no cell
     for (let x = b.x; x < b.x + b.w; x++) {
       for (let y = b.y; y < b.y + b.h; y++) {
         const k = x + ',' + y;
@@ -90,9 +91,11 @@ async function autoPlay(levelId) {
       check(b.x + 2 <= level.cols && b.y + 2 <= level.rows,
         'L' + level.id + ': big balloon inside the board');
     }
-    // Inventory formula: ceil(hits/3)+1 per colour, and enough ammo.
-    const hits = LevelData.hitsNeeded(game.board);
-    const inv = LevelData.inventoryForBoard(game.board, level.colors);
+    // Inventory formula: ceil(TOTAL hits/3)+1 per colour, and enough
+    // ammo — total hits include the reserves, so refill levels stay
+    // solvable by construction.
+    const hits = LevelData.hitsNeededWithReserves(game.board, game.reserves);
+    const inv = LevelData.inventoryForGame(game.board, game.reserves, level.colors);
     level.colors.forEach((c) => {
       check(inv[c] === Math.ceil((hits[c] || 0) / 3) + 1,
         'L' + level.id + ' ' + c + ': inventory ' + inv[c] + ' != ceil(' + (hits[c] || 0) + '/3)+1');
@@ -101,6 +104,23 @@ async function autoPlay(levelId) {
     });
     check(JSON.stringify(inv) === JSON.stringify(game.inventory),
       'L' + level.id + ': game inventory matches the formula');
+    // Reserve queues: total equals the level's reserve count, dealt
+    // across the columns, colours only from the level's colours.
+    const expectedReserve = [12, 15, 18, 20, 24, 28, 32, 36, 40, 48][i];
+    check(Logic.reserveLeft(game) === expectedReserve,
+      'L' + level.id + ': reserve ' + Logic.reserveLeft(game) + ', expected ' + expectedReserve);
+    // A big balloon is 1 balloon on 4 cells, so the visible count is
+    // cols*rows - 3 on big levels, not cols*rows.
+    const visibleBalloons = level.cols * level.rows - (level.bigHp > 0 ? 3 : 0);
+    check(Logic.remainingTotal(game) === visibleBalloons + expectedReserve,
+      'L' + level.id + ': total balloons ' + Logic.remainingTotal(game) +
+      ', expected ' + (visibleBalloons + expectedReserve));
+    Object.keys(game.reserves).forEach((x) => {
+      game.reserves[x].forEach((c) => {
+        check(level.colors.indexOf(c) >= 0,
+          'L' + level.id + ': reserve colour ' + c + ' not in level colours');
+      });
+    });
   });
 
   // 2. Bottommost rule: a balloon with a live balloon below it in the
@@ -216,10 +236,16 @@ async function autoPlay(levelId) {
 
   // 5d. A colour that has no balloon left anywhere makes its bows
   // leave automatically, so a dead colour cannot block a slot forever.
+  // "Anywhere" includes the reserves: clear those too, or the bow
+  // correctly stays (more of its colour is still going to drop in).
   {
     const game = Logic.createGame(LevelData.levelById(2), { rng: Logic.mulberry32(23) });
     const color = game.level.colors[0];
     game.board.forEach((b) => { if (b.color === color) b.alive = false; });
+    Object.keys(game.reserves).forEach((x) => {
+      game.reserves[x] = game.reserves[x].filter((c) => c !== color);
+    });
+    game.reserveLeft = Logic.reserveLeft(game);
     game.slots[0] = { color: color, ammo: 3, id: 801 };
     Logic.update(game, 0.05, POS);
     check(!!game.slots[0] && game.slots[0].leaving,
@@ -265,18 +291,99 @@ async function autoPlay(levelId) {
     });
   }
 
-  // 7. Auto-play every level to a win (seeded boards).
+  // 7. Auto-play every level to a win (seeded boards, refill on).
+  // The reserves must drain exactly to zero on a win.
   for (let id = 1; id <= 10; id++) {
     const { game, steps } = await autoPlay(id);
     check(game.status === 'win',
       'L' + id + ': auto-play should win, got ' + game.status + ' after ' + steps + ' steps');
     if (game.status === 'win') {
+      check(Logic.reserveLeft(game) === 0,
+        'L' + id + ': reserves should drain to zero on a win, got ' + Logic.reserveLeft(game));
+      check(Logic.remainingTotal(game) === 0,
+        'L' + id + ': remaining total should be zero on a win, got ' + Logic.remainingTotal(game));
       console.log('L' + id + ': win, score ' + game.score + ', ' + steps + ' steps, stars ' +
         LevelData.starsForLevel(Logic.bowsLeft(game) + 0, game.stuckEver) +
         ' (inventory left ' + Object.values(game.inventory).join('+') + ')');
     }
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10');
+  // 8. Refill: popping a bottom balloon pulls the column down and
+  // drops a reserve balloon in from above.
+  // 8a. One pop in a column: the balloon above slides down one cell
+  // (fall animation armed), exactly one reserve balloon enters at
+  // the top, and the board stays full while reserves remain.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(31) });
+    const before = Logic.reserveLeft(game);
+    const col = 0;
+    const bottom = game.board.find((b) => b.type === 'small' && b.x === col && b.y === 2);
+    const above = game.board.find((b) => b.type === 'small' && b.x === col && b.y === 1);
+    check(!!bottom && !!above, 'test setup: L1 column 0 should have balloons at rows 1 and 2');
+    bottom.alive = false;
+    Logic.settleColumn(game, col);
+    check(Logic.reserveLeft(game) === before - 1,
+      'one pop should pull exactly one reserve balloon in (reserve ' + before + ' -> ' + Logic.reserveLeft(game) + ')');
+    check(above.y === 2 && above.fallFrom === 1 && above.fallT === 0,
+      'the balloon above should slide down to row 2 with fallFrom 1, fallT 0 (got y ' + above.y + ')');
+    check(boardCells(game) === 4 * 3,
+      'board should stay full after refill while reserves remain (got ' + boardCells(game) + ' cells)');
+    const top = game.board.find((b) => b.alive && b.x === col && b.y === 0);
+    check(!!top && top.fallFrom !== undefined && top.fallFrom < 0,
+      'the new top balloon should drop in from above the board (fallFrom ' + (top && top.fallFrom) + ')');
+    // 8e. The fall animation finishes through update(dt).
+    Logic.update(game, 0.3, POS);
+    check(above.fallT === 1 && top.fallT === 1,
+      'fall animation should complete after 0.3s of update()');
+  }
+
+  // 8b. Big-balloon pop refills its 4 cells: the small balloons
+  // above slide down and reserves drop in, board stays full.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(33) });
+    const big = game.board.find((b) => b.type === 'big');
+    const before = Logic.reserveLeft(game);
+    big.alive = false;
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(boardCells(game) === 5 * 4,
+      'board should stay full after a big pop (got ' + boardCells(game) + ' cells)');
+    check(Logic.reserveLeft(game) < before,
+      'a big pop should consume reserve balloons (reserve ' + before + ' -> ' + Logic.reserveLeft(game) + ')');
+    // No small balloon may have passed through the (dead) big's
+    // footprint by teleporting: every alive small balloon must sit
+    // on a distinct cell, which boardCells already proves.
+  }
+
+  // 8c. Win does NOT trigger while reserves remain, even with an
+  // empty visible board; it triggers once the reserves are drained.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(37) });
+    game.board.forEach((b) => { b.alive = false; });
+    Logic.checkEnd(game);
+    check(game.status !== 'win',
+      'empty board with reserves left must not be a win (got ' + game.status + ')');
+    Object.keys(game.reserves).forEach((x) => { game.reserves[x] = []; });
+    game.reserveLeft = 0;
+    Logic.checkEnd(game);
+    check(game.status === 'win',
+      'empty board with drained reserves must be a win (got ' + game.status + ')');
+  }
+
+  // 8d. A bow whose colour only remains in the reserves must NOT
+  // auto-leave: more of its colour is still going to drop in.
+  {
+    const game = Logic.createGame(LevelData.levelById(2), { rng: Logic.mulberry32(41) });
+    const color = game.level.colors[0];
+    game.board.forEach((b) => { if (b.color === color) b.alive = false; });
+    check(Logic.hasColorLeft(game, color),
+      'colour with reserve balloons left should count as still present');
+    game.slots[0] = { color: color, ammo: 3, id: 802 };
+    Logic.update(game, 0.05, POS);
+    check(!game.slots[0].leaving,
+      'a bow of a colour still in the reserves must not start leaving');
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();
