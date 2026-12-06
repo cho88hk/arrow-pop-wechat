@@ -5,10 +5,9 @@ Native WeChat mini-game version of the arrow-pop balloon shooter.
 mirroring `arrows-wechat-native` (巨箭了又箭). Ported from the v6 web
 prototype in `~/workspace/tank-pop-prototype/` (index.html + SPEC.md).
 
-> **Repo:** the user created the empty GitHub repo
-> `cho88hk/arrow-pop-wechat` on 2026-12-06. This shell was built
-> locally only — **nothing has been pushed yet**. The main agent
-> pushes it to that repo when the user says so.
+> **Repo:** `cho88hk/arrow-pop-wechat` (created by the user on
+> 2026-12-06). Initial shell pushed 2026-12-06 as commit
+> `3c1aac34` (main).
 
 ## 玩法（一句）
 
