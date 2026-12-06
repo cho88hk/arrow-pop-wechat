@@ -66,6 +66,14 @@
     } catch (e) { audioOK = false; return null; }
     return audioCtx;
   }
+  // Call on the first real touch: a suspended context resumes inside
+  // the user gesture (needed by some devices before any sound plays).
+  function unlockAudio() {
+    var ac = getAudioCtx();
+    if (ac && ac.state === 'suspended') {
+      try { ac.resume(); } catch (e) { /* ignore */ }
+    }
+  }
   function soundOn() {
     try { return loadSettings().sound !== false; } catch (e) { return true; }
   }
@@ -169,9 +177,15 @@
     try {
       if (!bannerAd) {
         var info = wx.getSystemInfoSync();
+        var bottom = (info.safeArea && info.safeArea.bottom) || info.windowHeight;
         bannerAd = wx.createBannerAd({
           adUnitId: AD_UNITS.banner,
-          style: { left: 0, top: info.windowHeight - 100, width: info.windowWidth, height: 100 },
+          style: {
+            left: 0,
+            top: Math.max(0, bottom - 90),
+            width: info.windowWidth,
+            height: 90,
+          },
         });
       }
       bannerAd.show().catch(function () { /* ignore */ });
@@ -182,17 +196,31 @@
   }
 
   // ---- sharing ----
-  function setupShare() {
+  var shareLevelId = 1;
+  function sharePayload() {
+    return {
+      title: '射箭消除：撳色放弓，箭自己射爆氣球！',
+      query: 'level=' + shareLevelId,
+    };
+  }
+  function setupShare(levelId) {
+    if (typeof levelId === 'number') shareLevelId = levelId;
     if (!isWeChat()) return;
     try { wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] }); } catch (e) { /* ignore */ }
+    try {
+      if (wx.onShareAppMessage) {
+        wx.onShareAppMessage(function () { return sharePayload(); });
+      }
+      if (wx.onShareTimeline) {
+        wx.onShareTimeline(function () { return { title: sharePayload().title }; });
+      }
+    } catch (e) { /* ignore */ }
   }
   function shareLevel(levelId) {
     if (!isWeChat()) { toast('分享需在微信內打開'); return false; }
     try {
-      wx.shareAppMessage({
-        title: '射箭消除：撳色放弓，箭自己射爆氣球！',
-        query: 'level=' + levelId,
-      });
+      shareLevelId = levelId;
+      wx.shareAppMessage(sharePayload());
       return true;
     } catch (e) { return false; }
   }
@@ -219,6 +247,7 @@
     playTap: playTap, playBlocked: playBlocked,
     playShoot: playShoot, playPop: playPop,
     playClear: playClear, playFail: playFail,
+    unlockAudio: unlockAudio,
     vibrateBlocked: vibrateBlocked,
     toast: toast, modal: modal,
     showRewardedVideo: showRewardedVideo,

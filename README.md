@@ -5,9 +5,9 @@ Native WeChat mini-game version of the arrow-pop balloon shooter.
 mirroring `arrows-wechat-native` (巨箭了又箭). Ported from the v6 web
 prototype in `~/workspace/tank-pop-prototype/` (index.html + SPEC.md).
 
-> **Repo:** `cho88hk/arrow-pop-wechat` (created by the user on
-> 2026-12-06). Initial shell pushed 2026-12-06 as commit
-> `3c1aac34` (main).
+> **Repo:** `cho88hk/arrow-pop-wechat` (branch `main`, created
+> 2026-12-06; initial shell pushed as commit `3c1aac34`). Text-only
+> source, no binary art assets.
 
 ## 玩法（一句）
 
@@ -34,20 +34,22 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 **廣告單元 ID 沒有亂填**：`js/wechat.js` 的 `AD_UNITS` 三個都係空字串。
 要去微信後台（流量主）攞到真 ID 先貼入去。未填之前，+1 把弓同提示
-都會免費送一次（toast 會講明「廣告未配置，免費體驗」），填咗 ID 之
-後兩個都要睇完激勵影片先有，遊戲本身唔會被廣告卡住。
+都會**每關免費送一次**（toast 會講明「廣告未配置，免費一次」），填咗 ID
+之後兩個都要睇完激勵影片先有，遊戲本身唔會被廣告卡住。
 
 ## 畫面
 
 - **主頁**：標題、開始遊戲（下一關未解鎖嘅關）、選關、規則、音效開關。
 - **選關**：10 關格仔，鎖住嘅關灰色，過上一關先開下一關；每關顯示
   1–3 粒星。橫幅廣告只喺呢個畫面出現（無 ID 就唔出）。
-- **遊玩**：HUD（關數 / 分數 / 剩低弓）、氣球板、5 格、下面揀色、
-  底欄（主頁 / 重開 / 提示 / +弓）。
-- **過關**：星數 + 下一關 / 分享 / 選關。**插屏廣告每過 3 關出一次**。
+- **遊玩**：HUD（關數 / 分數 / 箭袋 + 場上弓數）、氣球板、5 格、
+  下面揀色、底欄（主頁 / 重開 / 提示 / +弓）。版面會避開 iPhone
+  底部安全區；平板會置中喺 560px 舞台，唔會拉到成個畫面咁闊。
+- **過關**：3 粒大星 + 下一關 / 分享 / 選關。**插屏廣告每過 3 關出一次**。
 - **失敗**：弓用晒，仲有氣球剩 — 重開 / 選關。
 - **卡住**：格入面嘅弓顏色唔啱最底行 — 撳格拎走一把，再放啱色嗰把。
   （按「知道了」可以收起提示，繼續拆弓。）
+- 一把弓嘅顏色喺盤面上完全清晒之後，嗰把弓會自己走，唔會白佔一個格。
 
 ## 星數規則
 
@@ -88,9 +90,13 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 ## Open in WeChat DevTools
 
 1. Open WeChat DevTools → Import → select `~/workspace/arrow-pop-wechat/`.
-2. `project.config.json` has `"appid": ""` — use a **test appid** in
-   DevTools, or fill in the real appid **after registering this game**
-   as a NEW mini-program. Do NOT reuse 巨箭了又箭's appid.
+2. `project.config.json` now uses the **sandbox game account**
+   `wxc4f48ce873e95f35` for local development. It is a mini-game account,
+   so the simulator can boot `game.js` / `game.json`. After registering
+   this game as a NEW mini-program, replace it with the real appid.
+   Do NOT reuse 巨箭了又箭's appid, and do not point it at the
+   mini-program sandbox account `wx3d417ee32619e15d` (that one expects
+   `app.js` / `app.json` and fails with "app.json is not found").
 3. The game starts on the **home screen**. Tap 開始遊戲 to play the
    next unlocked level.
 4. No build step: DevTools runs `game.js` directly. `tools/preview.html`
@@ -111,16 +117,22 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
 
 - `node --check` on every `js/*.js` file — passes.
 - `node tools/smoke-test.js` — levels, bottommost rule, big balloons,
-  inventory formula, stuck detection, star rule, and auto-play of
-  levels 1–10 to a win (seeded boards).
+  inventory formula, stuck detection (including 0-ammo bows), bows
+  leaving via `update(dt)` (no `setTimeout`), exhausted-colour
+  auto-leave, star rule, responsive layout on phone/tablet sizes, and
+  auto-play of levels 1–10 to a win (seeded boards).
+- WeChat DevTools (sandbox game account): home → play → place bows →
+  arrows fly and pop → stuck overlay → win overlay with 3 drawn stars.
+  Checked via the wechat-devtools MCP simulator.
 
 ## Still NOT included
 
-- **No GitHub push.** Files are local only; the empty repo
-  `cho88hk/arrow-pop-wechat` is ready for the main agent to push to.
-- **No appid, no ad unit IDs.** Fill `project.config.json` appid after
-  registration; fill `js/wechat.js` `AD_UNITS` after creating ad units
-  in the backend (流量主).
+- **GitHub:** `cho88hk/arrow-pop-wechat` (branch `main`). Pushed from
+  this iteration onward; no binary assets, all text files.
+- **No appid for production, no ad unit IDs.** `project.config.json` uses
+  the sandbox **game** appid for local DevTools runs; fill in the real
+  appid after registration. Fill `js/wechat.js` `AD_UNITS` after creating
+  ad units in the backend (流量主).
 - **No registration / filing.** No WeChat account was created, no
   personal data entered. This is a NEW game: it needs its own
   mini-program account + filing, separate from 巨箭了又箭. Filing

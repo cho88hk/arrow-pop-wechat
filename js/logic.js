@@ -19,6 +19,11 @@
 //   (inventory + slots) with balloons remaining. Stuck = slots full
 //   of non-matching bows (or no matching bow can be placed) while a
 //   shootable target exists that no placed bow can hit.
+// - When a colour has no balloons left anywhere, bows of that colour
+//   leave the slots automatically: they could never fire again, so
+//   they must not sit there blocking a slot. A bow that just spent its
+//   last arrow also leaves after a short delay (handled in update(),
+//   not with setTimeout, so the logic stays pure and deterministic).
 
 (function (root) {
   'use strict';
@@ -138,13 +143,29 @@
     return n;
   }
 
+  // Bows currently in the slots that still have arrows (used by the
+  // HUD, not by the star rule; stars deliberately only count the
+  // quiver, per SPEC.md).
+  function deployedBows(game) {
+    return activeBows(game).length;
+  }
+
+  function activeBows(game) {
+    return game.slots.filter(function (s) {
+      return s && s.ammo > 0 && !s.leaving;
+    });
+  }
+
   function isStuck(game) {
     if (remaining(game).length === 0) return false;
     var shootable = shootableTargets(game);
-    var canHit = game.slots.some(function (s) {
-      return s && shootable.some(function (t) { return t.color === s.color; });
+    var canHit = activeBows(game).some(function (s) {
+      return shootable.some(function (t) { return t.color === s.color; });
     });
     if (canHit) return false;
+    // A leaving bow is about to free its slot: never pop the stuck
+    // overlay for that one frame.
+    if (game.slots.some(function (s) { return s && s.leaving; })) return false;
     if (game.slots.some(function (s) { return !s; })) {
       return !Object.keys(game.inventory).some(function (c) {
         return (game.inventory[c] || 0) > 0 &&
@@ -251,24 +272,35 @@
       if (bow.ammo <= 0) {
         // Leaves shortly after its last arrow is away.
         bow.leaving = true;
-        setTimeout(function () {
-          var idx = game.slots.indexOf(bow);
-          if (idx >= 0 && game.slots[idx] === bow) game.slots[idx] = null;
-        }, 350);
+        bow.leaveIn = 0.35;
       }
     });
     return fired;
   }
 
-  // Advance time by dt seconds: firing timer + flying arrows + bursts.
-  // `pos` is only needed by fireOnce; update() does not launch arrows.
+  // True while at least one alive balloon of this colour is on the
+  // board (including a big balloon's remaining HP).
+  function hasColorLeft(game, color) {
+    return game.board.some(function (b) {
+      return b.alive && b.color === color;
+    });
+  }
+
+  // Advance time by dt seconds: firing timer, flying arrows, bursts,
+  // and bows leaving their slots. `pos` is only needed to launch
+  // arrows; effects keep animating after a win / fail / stuck so the
+  // screen never freezes mid-arrow.
   // Returns an array of hit events { color, big, popped } for sound/score.
   function update(game, dt, pos) {
     var hits = [];
-    game.fireTimerMs += dt * 1000;
-    if (game.fireTimerMs >= LevelData.FIRE_INTERVAL_MS) {
+    if (game.status === 'play') {
+      game.fireTimerMs += dt * 1000;
+      if (game.fireTimerMs >= LevelData.FIRE_INTERVAL_MS) {
+        game.fireTimerMs = 0;
+        fireOnce(game, pos);
+      }
+    } else {
       game.fireTimerMs = 0;
-      fireOnce(game, pos);
     }
     var step = dt / (LevelData.ARROW_FLIGHT_MS / 1000);
     game.projectiles = game.projectiles.filter(function (p) {
@@ -296,10 +328,31 @@
           game.bursts.push({ x: p.tx, y: p.ty, t: 0, color: p.color, big: false });
           hits.push({ color: p.color, big: false, popped: true });
         }
+        checkEnd(game);
       }
-      checkEnd(game);
       return false;
     });
+
+    // Bows leave: (a) after their last arrow, (b) immediately-ish when
+    // their colour has no balloon left anywhere. Removing here (rather
+    // than in a setTimeout) keeps timing inside the frame loop.
+    var slotChanged = false;
+    game.slots.forEach(function (bow, idx) {
+      if (!bow) return;
+      if (!bow.leaving && bow.ammo > 0 && !hasColorLeft(game, bow.color)) {
+        bow.leaving = true;
+        bow.leaveIn = 0.3;
+        game.msg = LevelData.COLORS[bow.color].name + '色氣球清晒，把弓自己走';
+      }
+      if (!bow.leaving) return;
+      bow.leaveIn -= dt;
+      if (bow.leaveIn <= 0) {
+        game.slots[idx] = null;
+        slotChanged = true;
+      }
+    });
+    if (slotChanged) checkEnd(game);
+
     game.bursts = game.bursts.filter(function (b) { b.t += dt * 5; return b.t < 1; });
     game.pops = game.pops.filter(function (p) { p.t += dt * 2; return p.t < 1; });
     if (game.hintTarget && Date.now() > game.hintUntil) game.hintTarget = null;
@@ -330,6 +383,8 @@
     isShootable: isShootable,
     shootableTargets: shootableTargets,
     bowsLeft: bowsLeft,
+    deployedBows: deployedBows,
+    hasColorLeft: hasColorLeft,
     isStuck: isStuck,
     checkEnd: checkEnd,
     selectColor: selectColor,

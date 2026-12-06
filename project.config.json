@@ -1,1 +1,69 @@
-{"appid":"","compileType":"game","condition":{},"description":"arrow-pop-wechat — native WeChat mini-game, no engine. Import this folder in WeChat DevTools. Fill in appid after registering the mini-program (a NEW account, separate from 巨箭了又箭).","editorSetting":{},"isGameTourist":false,"libVersion":"latest","packOptions":{"ignore":[{"type":"file","value":"debug.log"},{"type":"suffix","value":".log"},{"type":"folder","value":".git"},{"type":"folder","value":".vscode"},{"type":"folder","value":"tools"}],"include":[]},"projectname":"arrow-pop-wechat","setting":{"babelSetting":{"disablePlugins":[],"ignore":[],"outputPath":""},"compileWorklet":false,"condition":false,"disableUseStrict":false,"enhance":true,"es6":true,"ignoreUploadUnusedFiles":true,"localPlugins":false,"minified":false,"minifyWXML":true,"minifyWXSS":true,"packNpmManually":false,"packNpmRelationList":[],"postcss":false,"swcSetting":{"ignore":[],"outputPath":"","rc":{}},"uglifyFileName":false,"uploadWithSourceMap":true,"urlCheck":false,"useCompilerPlugins":false},"simulatorPluginLibVersion":{}}
+{
+  "appid": "wxc4f48ce873e95f35",
+  "compileType": "game",
+  "condition": {},
+  "description": "arrow-pop-wechat — native WeChat mini-game, no engine. Import this folder in WeChat DevTools. Fill in appid after registering the mini-program (a NEW account, separate from 巨箭了又箭).",
+  "editorSetting": {},
+  "isGameTourist": false,
+  "libVersion": "latest",
+  "packOptions": {
+    "ignore": [
+      {
+        "value": "debug.log",
+        "type": "file"
+      },
+      {
+        "value": "project.private.config.json",
+        "type": "file"
+      },
+      {
+        "value": ".log",
+        "type": "suffix"
+      },
+      {
+        "value": ".git",
+        "type": "folder"
+      },
+      {
+        "value": ".vscode",
+        "type": "folder"
+      },
+      {
+        "value": "tools",
+        "type": "folder"
+      }
+    ],
+    "include": []
+  },
+  "projectname": "arrow-pop-wechat",
+  "setting": {
+    "babelSetting": {
+      "disablePlugins": [],
+      "ignore": [],
+      "outputPath": ""
+    },
+    "compileWorklet": false,
+    "condition": false,
+    "disableUseStrict": false,
+    "enhance": true,
+    "es6": true,
+    "ignoreUploadUnusedFiles": true,
+    "localPlugins": false,
+    "minified": false,
+    "minifyWXML": true,
+    "minifyWXSS": true,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "postcss": false,
+    "swcSetting": {
+      "ignore": [],
+      "outputPath": "",
+      "rc": {}
+    },
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "urlCheck": false,
+    "useCompilerPlugins": false
+  },
+  "simulatorPluginLibVersion": {}
+}

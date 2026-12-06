@@ -62,14 +62,22 @@
 
   var renderer = new Renderer(ctx, W, H);
   renderer.safeTop = Math.max(safeTop || 0, 50);
+  renderer.safeBottom = (info.safeArea && info.safeArea.bottom) || H;
   var progress = WX.loadProgress();
+  if (!progress || typeof progress !== 'object') progress = { unlockedLevel: 1, stars: {} };
+  if (!progress.stars || typeof progress.stars !== 'object') progress.stars = {};
+  if (typeof progress.unlockedLevel !== 'number') progress.unlockedLevel = 1;
   var clearedCount = 0;
 
   var screen = 'home'; // 'home' | 'select' | 'rules' | 'play' | 'cleared' | 'failed'
   var game = null;      // Logic game state, or null outside play
   var currentLevelId = 1;
+  var lastStars = 0;
   var stuckDismissed = false;
   var prevGameStatus = 'play';
+  // When no rewarded-video ad unit is configured, each reward is free
+  // once per level (SPEC.md: 免費送一次), not unlimited.
+  var freeRewards = { hint: false, bow: false };
 
   var homeRects = [];
   var selectRects = [];
@@ -99,11 +107,13 @@
     if (!level) return;
     currentLevelId = levelId;
     game = Logic.createGame(level);
+    lastStars = 0;
     stuckDismissed = false;
     prevGameStatus = 'play';
+    freeRewards = { hint: false, bow: false };
     screen = 'play';
     WX.hideBanner();
-    WX.setupShare();
+    WX.setupShare(levelId);
   }
 
   function showHome() {
@@ -124,6 +134,7 @@
 
   function onWin() {
     var stars = LevelData.starsForLevel(inventoryLeft(game), game.stuckEver);
+    lastStars = stars;
     progress.unlockedLevel = Math.max(progress.unlockedLevel || 1, currentLevelId + 1);
     if (currentLevelId >= LevelData.LEVELS.length) {
       progress.unlockedLevel = LevelData.LEVELS.length;
@@ -141,23 +152,28 @@
     WX.playFail();
   }
 
-  // ---- rewarded grants (free while no ad unit is configured) ----
+  // ---- rewarded grants (free once per level while no ad unit is set) ----
   function grantHint() {
     var t = Logic.hint(game);
     if (!t) { WX.toast('暫無可提示的氣球'); return; }
-    WX.toast('提示：留意金色圈');
+    return true;
   }
 
   function onHintButton() {
     if (!game) return;
     if (!WX.AD_UNITS.rewardedVideo) {
-      WX.toast('提示（廣告未配置，免費體驗）');
-      grantHint();
+      if (freeRewards.hint) { WX.toast('本關免費提示已用過'); return; }
+      if (!grantHint()) return;
+      freeRewards.hint = true;
+      WX.toast('提示（廣告未配置，免費一次）：留意金色圈');
       return;
     }
     WX.showRewardedVideo().then(function (watched) {
-      if (watched) grantHint();
-      else WX.toast('看完廣告才能獲得提示');
+      if (watched) {
+        if (grantHint()) WX.toast('提示：留意金色圈');
+      } else {
+        WX.toast('看完廣告才能獲得提示');
+      }
     });
   }
 
@@ -176,8 +192,10 @@
   function onAddBowButton() {
     if (!game) return;
     if (!WX.AD_UNITS.rewardedVideo) {
-      WX.toast('送多一把弓（廣告未配置，免費體驗）');
+      if (freeRewards.bow) { WX.toast('本關免費 +弓 已用過'); return; }
+      freeRewards.bow = true;
       grantBow();
+      WX.toast('+1 弓（廣告未配置，免費一次）');
       return;
     }
     WX.showRewardedVideo().then(function (watched) {
@@ -272,7 +290,10 @@
   }
 
   var tapStart = null; // { id, x, y, t } — a tap that started on the canvas
-  function onDown(id, x, y) { tapStart = { id: id, x: x, y: y, t: Date.now() }; }
+  function onDown(id, x, y) {
+    WX.unlockAudio();
+    tapStart = { id: id, x: x, y: y, t: Date.now() };
+  }
   function onMove(id, x, y) {
     if (tapStart && tapStart.id === id) {
       if (Math.hypot(x - tapStart.x, y - tapStart.y) > 10) tapStart = null;
@@ -338,6 +359,13 @@
 
   // ---- frame loop ----
   var lastT = Date.now();
+  if (typeof wx !== 'undefined') {
+    if (wx.onHide) wx.onHide(function () { lastT = Date.now(); });
+    if (wx.onShow) wx.onShow(function () {
+      lastT = Date.now();
+      if (screen === 'select') WX.showBanner();
+    });
+  }
   var raf = (typeof requestAnimationFrame === 'function')
     ? requestAnimationFrame
     : function (cb) { setTimeout(function () { cb(Date.now()); }, 16); };
@@ -346,9 +374,13 @@
     var now = Date.now();
     var dt = Math.min((now - lastT) / 1000, 0.1);
     lastT = now;
+    renderer.timeMs = now;
 
-    // Game tick (play screen only): firing + flying arrows.
-    if (screen === 'play' && game) {
+    // Game tick: keep animating bursts and letting spent bows leave
+    // even while the win / fail overlay is up, so nothing freezes
+    // mid-animation behind the panel. Only the play screen advances
+    // the win / fail transition itself.
+    if (game && (screen === 'play' || screen === 'cleared' || screen === 'failed')) {
       var prevProj = game.projectiles.length;
       var hits = Logic.update(game, dt, posAdapter());
       if (game.projectiles.length > prevProj) {
@@ -359,10 +391,12 @@
       hits.forEach(function (h) {
         WX.playPop(LevelData.COLORS[h.color].freq);
       });
-      if (prevGameStatus !== 'stuck' && game.status === 'stuck') stuckDismissed = false;
-      prevGameStatus = game.status;
-      if (game.status === 'win') onWin();
-      else if (game.status === 'fail') onFail();
+      if (screen === 'play') {
+        if (prevGameStatus !== 'stuck' && game.status === 'stuck') stuckDismissed = false;
+        prevGameStatus = game.status;
+        if (game.status === 'win') onWin();
+        else if (game.status === 'fail') onFail();
+      }
     }
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -393,18 +427,21 @@
       pickRects = drawn.pickRects;
       barRects = drawn.barRects;
       if (screen === 'cleared') {
-        var stars = progress.stars[currentLevelId] || 1;
-        var starStr = '';
-        for (var si = 0; si < stars; si++) starStr += '★';
+        var nextId = currentLevelId + 1;
         overlayRects = renderer.drawOverlay(
-          '過關！ ' + starStr,
+          '過關！',
           ['分數 ' + game.score, '第 ' + currentLevelId + ' 關完成'],
-          [{ id: 'next', label: '下一關' }, { id: 'share', label: '分享' }, { id: 'select', label: '選關' }]);
+          [
+            { id: 'next', label: nextId <= LevelData.LEVELS.length ? '下一關' : '完成' },
+            { id: 'share', label: '分享' },
+            { id: 'select', label: '選關' },
+          ],
+          { stars: lastStars });
       } else if (screen === 'failed') {
         overlayRects = renderer.drawOverlay(
           '弓用晒喇',
           ['仲有氣球未爆', '重開再試一次'],
-          [{ id: 'restart', label: '重開' }, { id: 'select', label: '選關' }]);
+          [{ id: 'restart', label: '重開', primary: true }, { id: 'select', label: '選關' }]);
       } else if (game.status === 'stuck' && !stuckDismissed) {
         overlayRects = renderer.drawOverlay(
           '卡住咗',

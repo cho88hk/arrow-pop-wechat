@@ -1,0 +1,6 @@
+# Local DevTools / editor state
+debug.log
+*.log
+project.private.config.json
+.vscode/
+node_modules/
