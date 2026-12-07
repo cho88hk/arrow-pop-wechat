@@ -280,7 +280,9 @@
   // The bottom bar sits above the home-indicator safe area, the slot +
   // picker group is anchored just above it, and the board fills the
   // space that is left (centred, with a cap so it never looks huge).
-  Renderer.prototype.layoutForLevel = function (level) {
+  // `slotCount` is the live slot count (4 normally, 5 after the
+  // rewarded +1 slot unlock); default is LevelData.SLOTS.
+  Renderer.prototype.layoutForLevel = function (level, slotCount) {
     var W = this.W, H = this.H;
     var safeTop = this.safeTop;
     var safeBottom = Math.min(this.safeBottom || H, H);
@@ -307,11 +309,12 @@
     var boardW = cell * level.cols;
     var boardH = cell * level.rows;
     var freeH = Math.max(0, boardBottom - boardTop - boardH);
+    var nSlots = slotCount || LevelData.SLOTS;
     var lay = {
       stageX: stageX, stageW: stageW, innerX: innerX, innerW: innerW,
       cell: cell, boardX: stageX + (stageW - boardW) / 2,
       boardY: boardTop + freeH * 0.5, boardW: boardW, boardH: boardH,
-      slotsY: slotsY, slotW: innerW / LevelData.SLOTS, slotH: slotH,
+      slotsY: slotsY, slotW: innerW / nSlots, slotH: slotH,
       pickY: pickY, pickW: innerW / level.colors.length, pickH: pickH,
       barY: barY, barH: barH,
     };
@@ -879,10 +882,10 @@
   };
 
   // Play screen: board + slots + picker + bottom dock.
-  // Returns { slotRects, pickRects, barRects } for tap routing.
+  // Returns { slotRects, pickRects, barRects, addSlotRect } for tap routing.
   Renderer.prototype.drawPlay = function (game) {
     var c = this.ctx, self = this;
-    var lay = this.layoutForLevel(game.level);
+    var lay = this.layoutForLevel(game.level, game.slots.length);
     var x1 = lay.innerX + lay.innerW;
     this.clear();
     this.drawHUD(game, lay);
@@ -988,8 +991,22 @@
     var qFont = 'bold 12px sans-serif';
     var qW = this.measure(qLabel, qFont) + 22;
     this.chip(x1 - qW, lay.slotsY - 26, qW, 22, qLabel, 'rgba(255,255,255,0.92)', '#2f6b9a');
+    // +1 slot, once per level via rewarded video (the grant lives in
+    // main.js). The pill sits in the slots header row, left of the
+    // quiver chip: the row is otherwise just a label, so it fits even
+    // at 320px wide. Once unlocked it greys out and stops being a tap
+    // target (addSlotRect stays null).
+    var addSlotRect = null;
+    var asLabel = game.extraSlotUnlocked ? '已加格' : '＋ 加一格';
+    var asW = this.measure(asLabel, qFont) + 32; // room for the play icon
+    var asX = x1 - qW - 8 - asW, asY = lay.slotsY - 26;
+    if (game.extraSlotUnlocked) {
+      this.chip(asX, asY, asW, 22, asLabel, '#dfe6ec', '#8a97a3');
+    } else {
+      this.chip(asX, asY, asW, 22, asLabel, '#ff9f43', '#ffffff', 'play', '#ffffff');
+      addSlotRect = { id: 'addslot', x: asX, y: asY, w: asW, h: 22 };
+    }
     var slotRects = [];
-    var selCol = game.selected ? LevelData.COLORS[game.selected] : null;
     game.slots.forEach(function (bow, i) {
       var x = lay.innerX + i * lay.slotW, y = lay.slotsY;
       var w = lay.slotW - 6, h = lay.slotH;
@@ -1005,17 +1022,9 @@
         self.roundRect(x, y, w, h, 13); c.stroke(); c.lineWidth = 1;
         var bw = Math.min(w - 10, 100);
         self.drawBow(x + (w - bw) / 2, y + 7, bw, h - 12, bow.color, bow.ammo);
-      } else if (selCol) {
-        c.fillStyle = rgba(selCol.main, 0.12);
-        self.roundRect(x, y, w, h, 13); c.fill();
-        if (c.setLineDash) c.setLineDash([6, 5]);
-        c.strokeStyle = rgba(selCol.dark, 0.85); c.lineWidth = 2;
-        self.roundRect(x, y, w, h, 13); c.stroke();
-        if (c.setLineDash) c.setLineDash([]);
-        c.lineWidth = 1;
-        c.fillStyle = selCol.dark; c.font = 'bold 12px sans-serif'; c.textAlign = 'center';
-        c.fillText('放呢度', x + w / 2, y + h / 2 + 5);
       } else {
+        // Empty slot. No selection highlight any more: tapping a
+        // colour in the picker places the bow straight away (2026-12-07).
         c.fillStyle = 'rgba(255,255,255,0.55)';
         self.roundRect(x, y, w, h, 13); c.fill();
         if (c.setLineDash) c.setLineDash([6, 5]);
@@ -1030,8 +1039,10 @@
     });
 
     // ---- colour picker ----
+    // One tap places the bow straight into the first empty slot
+    // (2026-12-07): no selected state, no checkmark any more.
     c.fillStyle = INK; c.font = 'bold 13px sans-serif'; c.textAlign = 'left';
-    c.fillText('揀箭 · 任揀唔使排隊', lay.innerX, lay.pickY - 9);
+    c.fillText('撳一下，直接放上格', lay.innerX, lay.pickY - 9);
     var ofLabel = '場上 ' + Logic.deployedBows(game);
     var ofW = this.measure(ofLabel, qFont) + 22;
     this.chip(x1 - ofW, lay.pickY - 26, ofW, 22, ofLabel, 'rgba(255,255,255,0.92)', '#2f6b9a');
@@ -1040,20 +1051,15 @@
     keys.forEach(function (col, i) {
       var x = lay.innerX + i * lay.pickW, y = lay.pickY;
       var w = lay.pickW - 6, h = lay.pickH;
-      var sel = game.selected === col;
       var empty = (game.inventory[col] || 0) <= 0;
       var cc = LevelData.COLORS[col];
       c.fillStyle = 'rgba(40,90,140,0.12)';
       self.roundRect(x, y + 3, w, h, 14); c.fill();
       c.fillStyle = empty ? '#f2f5f8'
-        : vGrad(c, 0, y, 0, y + h, '#ffffff', rgba(cc.main, sel ? 0.20 : 0.10));
+        : vGrad(c, 0, y, 0, y + h, '#ffffff', rgba(cc.main, 0.10));
       self.roundRect(x, y, w, h, 14); c.fill();
-      if (sel) {
-        c.strokeStyle = rgba(cc.main, 0.30); c.lineWidth = 6;
-        self.roundRect(x - 1, y - 1, w + 2, h + 2, 15); c.stroke();
-      }
-      c.strokeStyle = sel ? cc.dark : (empty ? '#d6dee6' : rgba(cc.main, 0.45));
-      c.lineWidth = sel ? 3 : 2;
+      c.strokeStyle = empty ? '#d6dee6' : rgba(cc.main, 0.45);
+      c.lineWidth = 2;
       self.roundRect(x, y, w, h, 14); c.stroke(); c.lineWidth = 1;
       if (!empty) {
         var bw2 = Math.min(w - 12, 110);
@@ -1069,14 +1075,6 @@
       c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText(cnt, x + w / 2, y + h - 8);
       c.textBaseline = 'alphabetic';
-      if (sel) {
-        c.fillStyle = cc.dark;
-        c.beginPath(); c.arc(x + w - 9, y + 9, 8, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = '#ffffff'; c.lineWidth = 2;
-        c.beginPath();
-        c.moveTo(x + w - 12.5, y + 9); c.lineTo(x + w - 10, y + 11.5); c.lineTo(x + w - 5.5, y + 6.5);
-        c.stroke(); c.lineWidth = 1;
-      }
       pickRects.push({ id: 'pick:' + col, x: x, y: y, w: w, h: h });
     });
 
@@ -1095,7 +1093,7 @@
         { icon: b.icon, vertical: true, font: 11, iconColor: b.color });
       barRects.push({ id: b.id, x: x, y: y, w: bw, h: lay.barH });
     });
-    return { slotRects: slotRects, pickRects: pickRects, barRects: barRects, layout: lay };
+    return { slotRects: slotRects, pickRects: pickRects, barRects: barRects, addSlotRect: addSlotRect, layout: lay };
   };
 
   // Overlay panel (win / fail / stuck / rules / settings). `lines` is

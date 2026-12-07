@@ -11,7 +11,7 @@ prototype in `~/workspace/tank-pop-prototype/` (index.html + SPEC.md).
 
 ## 玩法（一句）
 
-下面揀一隻色嘅弓，撳 5 格其中一格放上去，弓自己每 0.65 秒射一支
+下面撳一隻色嘅弓，直接放上格，弓自己每 0.65 秒射一支
 同色箭，爆最底行嘅氣球。上面嘅氣球俾下面擋住，射唔到；大氣球佔
 2×2 格，要射 6–20 箭。無排隊 — 下面幾多色任揀。
 
@@ -21,7 +21,7 @@ All of them are plain `wx.*` calls in `js/wechat.js` (no engine wrapper):
 
 | 用途 | 直接調用 |
 |---|---|
-| 獎勵影片（+1 把弓 / 提示） | `wx.createRewardedVideoAd` |
+| 獎勵影片（+1 把弓 / 提示 / 加多一格） | `wx.createRewardedVideoAd` |
 | 插屏廣告（每過 3 關） | `wx.createInterstitialAd` |
 | 橫幅廣告（只在選關畫面） | `wx.createBannerAd` |
 | 分享（分享關卡） | `wx.shareAppMessage`、`wx.showShareMenu` |
@@ -33,9 +33,9 @@ Every call is guarded: when `wx` is undefined (browser preview) the
 game falls back to in-memory storage and no-op ads, so it still runs.
 
 **廣告單元 ID 沒有亂填**：`js/wechat.js` 的 `AD_UNITS` 三個都係空字串。
-要去微信後台（流量主）攞到真 ID 先貼入去。未填之前，+1 把弓同提示
-都會**每關免費送一次**（toast 會講明「廣告未配置，免費一次」），填咗 ID
-之後兩個都要睇完激勵影片先有，遊戲本身唔會被廣告卡住。
+要去微信後台（流量主）攞到真 ID 先貼入去。未填之前，+1 把弓、提示
+同加多一格都會**每關免費送一次**（toast 會講明「廣告未配置，免費一次」），填咗 ID
+之後三個都要睇完激勵影片先有，遊戲本身唔會被廣告卡住。
 
 ## 畫面
 
@@ -46,7 +46,8 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 - **選關**：10 關格仔，鎖住嘅關灰色，過上一關先開下一關；每關顯示
   1–3 粒星。橫幅廣告只喺呢個畫面出現（無 ID 就唔出）。
 - **遊玩**：HUD（關數 / 分數 / 剩低氣球總數 / 箭袋 + 場上弓數）、
-  氣球板、5 格、下面揀色、底欄（主頁 / 重開 / 提示 / +弓）。版面
+  氣球板、4 格（格上面有橙色「＋ 加一格」掣，睇廣告每關加多一格）、
+  下面揀色（撳一下直接放上格）、底欄（主頁 / 重開 / 提示 / +弓）。版面
   會避開 iPhone 底部安全區；平板會置中喺 560px 舞台，唔會拉到
   成個畫面咁闊。
 - **過關**：3 粒大星 + 下一關 / 分享 / 選關。**插屏廣告每過 3 關出一次**。

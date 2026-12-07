@@ -54,6 +54,7 @@ async function autoPlay(levelId) {
       Logic.tapSlot(game, idx);
     }
     // Place a bow for a shootable colour if none placed can hit it.
+    // One tap places it straight into the first empty slot (2026-12-07).
     const shootable = Logic.shootableTargets(game);
     const canHit = game.slots.some((s) => s &&
       shootable.some((t) => t.color === s.color));
@@ -61,10 +62,12 @@ async function autoPlay(levelId) {
       const color = shootable[0].color;
       const empty = game.slots.findIndex((s) => !s);
       if (empty >= 0) {
-        Logic.selectColor(game, color);
-        const res = Logic.tapSlot(game, empty);
-        check(res === 'placed', 'L' + levelId + ': should place a ' + color + ' bow');
+        // placeBow must use the first empty slot.
+        const res = Logic.placeBow(game, color);
+        check(res === empty, 'L' + levelId + ': should place a ' + color + ' bow in slot ' + empty + ' (got ' + res + ')');
       }
+      // No empty slot: the next update() marks the game stuck, and
+      // the stuck branch above removes a non-matching bow.
     }
     Logic.update(game, 0.05, POS);
   }
@@ -287,6 +290,11 @@ async function autoPlay(levelId) {
           tag + ': bottom bar stays on screen');
         check(lay.slotW > 30 && lay.pickW > 30,
           tag + ': slot / picker targets stay tappable');
+        // The rewarded +1 slot (5 slots) re-divides the same row.
+        const lay5 = renderer.layoutForLevel(level, 5);
+        check(Math.abs(lay5.slotW - lay.innerW / 5) < 0.01,
+          tag + ': 5-slot layout divides the row by 5 (got slotW ' + lay5.slotW + ')');
+        check(lay5.slotW > 30, tag + ': 5th-slot targets stay tappable');
       });
     });
   }
@@ -447,6 +455,69 @@ async function autoPlay(levelId) {
     check(support.y === 3, 'the supporting balloon should stay at row 3');
     check(boardCells(game) === before,
       'no cells should be created or lost while the big stays put');
+  }
+
+  // 9. Four slots, one-tap place, +1 slot via rewarded video (2026-12-07).
+  // 9a. A level starts with 4 slots, not 5, and the extra slot locked.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(53) });
+    check(LevelData.SLOTS === 4, 'LevelData.SLOTS should be 4 (got ' + LevelData.SLOTS + ')');
+    check(game.slots.length === 4, 'a level should start with 4 slots (got ' + game.slots.length + ')');
+    check(game.extraSlotUnlocked === false, 'extra slot should start locked');
+  }
+  // 9b. placeBow puts the bow in the FIRST empty slot and spends one bow.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(59) });
+    const color = game.level.colors[0];
+    const before = game.inventory[color];
+    game.slots[1] = { color: 'blue', ammo: 3, id: 901 };
+    const idx = Logic.placeBow(game, color);
+    check(idx === 0, 'placeBow should use the first empty slot (got ' + idx + ')');
+    check(game.slots[0] && game.slots[0].color === color && game.slots[0].ammo === 3,
+      'the placed bow should be in slot 0 with 3 arrows');
+    check(game.inventory[color] === before - 1, 'placeBow should spend one bow from inventory');
+  }
+  // 9c. placeBow with full slots returns null and spends nothing.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(61) });
+    const color = game.level.colors[0];
+    for (let i = 0; i < game.slots.length; i++) game.slots[i] = { color: 'blue', ammo: 3, id: 910 + i };
+    const before = game.inventory[color];
+    check(Logic.placeBow(game, color) === null, 'placeBow with full slots should return null');
+    check(game.inventory[color] === before, 'placeBow with full slots must not spend inventory');
+  }
+  // 9d. placeBow with no bows of that colour returns null.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(67) });
+    const color = game.level.colors[0];
+    game.inventory[color] = 0;
+    check(Logic.placeBow(game, color) === null, 'placeBow with no bows left should return null');
+  }
+  // 9e. unlockExtraSlot grows the slots to 5 for this level only;
+  // a second call is a no-op; a new level starts at 4 again.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(71) });
+    check(Logic.unlockExtraSlot(game) === true, 'first unlockExtraSlot should succeed');
+    check(game.slots.length === 5 && game.extraSlotUnlocked === true,
+      'unlock should grow slots to 5 (got ' + game.slots.length + ')');
+    check(Logic.unlockExtraSlot(game) === false, 'second unlockExtraSlot should be a no-op');
+    check(game.slots.length === 5, 'second unlock must not add another slot');
+    const fresh = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(73) });
+    check(fresh.slots.length === 4 && fresh.extraSlotUnlocked === false,
+      'a new level should start with 4 slots and the extra slot locked again');
+  }
+  // 9f. A bow placed in the 5th slot fires like any other slot.
+  {
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(79) });
+    Logic.unlockExtraSlot(game);
+    const color = Logic.shootableTargets(game)[0].color;
+    const other = game.level.colors.find((c) => c !== color);
+    for (let i = 0; i < 4; i++) game.slots[i] = { color: other, ammo: 3, id: 920 + i };
+    const idx = Logic.placeBow(game, color);
+    check(idx === 4, 'with slots 0-3 full, placeBow should use the extra slot 4 (got ' + idx + ')');
+    Logic.fireOnce(game, POS);
+    check(game.slots[4].ammo === 2,
+      'the bow in the extra slot should fire and spend an arrow (ammo ' + (game.slots[4] && game.slots[4].ammo) + ')');
   }
 
   if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill');

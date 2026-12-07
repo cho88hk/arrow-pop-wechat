@@ -3,10 +3,9 @@
 // renderer.js only draws the state it exposes. The v6 prototype rules
 // (~/workspace/tank-pop-prototype/index.html) ported 1:1:
 //
-// - 5 deployment slots, colour picker below, NO queue: any colour can
-//   be placed at any time, as long as bows of that colour remain.
-// - A placed bow auto-fires every 0.65s at a matching-colour balloon.
-//   3 arrows per bow, then it leaves the slot.
+// - 4 deployment slots (+1 per level via rewarded video), colour picker
+//   below, NO queue: tap a colour and the bow goes straight onto the
+//   first empty slot. 3 arrows per bow, then it leaves the slot.
 // - Only the bottommost alive balloon in each column is shootable.
 //   Above balloons are blocked until the one below pops. A bow whose
 //   colour has no shootable target waits and does NOT waste ammo.
@@ -79,6 +78,7 @@
       selected: null, // colour id currently picked from the picker
       stuckEver: false,
       fireTimerMs: 0,
+      extraSlotUnlocked: false, // +1 slot via rewarded video, this level only
       projectiles: [], // { sx, sy, tx, ty, t, color, target }
       bursts: [],      // { x, y, t, color, big }
       pops: [],        // { x, y, t, color, label }
@@ -365,6 +365,46 @@
     return true;
   }
 
+  // One-tap place (2026-12-07): tapping a colour in the picker puts
+  // a bow of that colour straight into the FIRST empty slot — no more
+  // tap-colour-then-tap-slot. Returns the slot index, or null if the
+  // slots are full or no bow of that colour is left.
+  // selectColor / tapSlot are kept for backward compat (tests).
+  function placeBow(game, color) {
+    if (game.status !== 'play' && game.status !== 'stuck') return null;
+    if ((game.inventory[color] || 0) <= 0) {
+      game.msg = LevelData.COLORS[color].name + '色弓用晒喇';
+      return null;
+    }
+    var idx = -1;
+    for (var i = 0; i < game.slots.length; i++) {
+      if (!game.slots[i]) { idx = i; break; }
+    }
+    if (idx < 0) {
+      game.msg = '格滿咗，先拎走一把';
+      return null;
+    }
+    game.inventory[color] -= 1;
+    game.slots[idx] = { color: color, ammo: LevelData.BOW_AMMO, id: nextBowId++ };
+    game.selected = null;
+    game.msg = LevelData.COLORS[color].name + '色弓放咗上去，自己射最底行';
+    if (game.status === 'stuck') game.status = 'play';
+    checkEnd(game);
+    return idx;
+  }
+
+  // +1 slot for this level only (rewarded video, free once per level
+  // while no ad unit is configured — the grant lives in main.js).
+  // Appends one empty slot; a fresh createGame resets to SLOTS.
+  // Returns true if a slot was added, false if already unlocked.
+  function unlockExtraSlot(game) {
+    if (game.extraSlotUnlocked) return false;
+    game.extraSlotUnlocked = true;
+    game.slots.push(null);
+    game.msg = '加多一格！今關多一把弓位';
+    return true;
+  }
+
   // Tap a slot: occupied -> remove the bow (ammo lost); empty ->
   // place the selected colour (needs a bow in inventory).
   // Returns 'removed' | 'placed' | null.
@@ -570,6 +610,8 @@
     checkEnd: checkEnd,
     selectColor: selectColor,
     tapSlot: tapSlot,
+    placeBow: placeBow,
+    unlockExtraSlot: unlockExtraSlot,
     fireOnce: fireOnce,
     update: update,
     hint: hint,

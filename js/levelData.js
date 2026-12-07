@@ -24,7 +24,7 @@
     orange: { name: '橙', main: '#ff8a00', dark: '#e06a00', freq: 580 },
   };
 
-  var SLOTS = 5;          // deployment slots (user: 5 格)
+  var SLOTS = 4;          // deployment slots (user: 4 格, 2026-12-07; was 5)
   var BOW_AMMO = 3;       // arrows per bow
   var FIRE_INTERVAL_MS = 650; // a placed bow fires every 0.65s
   var ARROW_FLIGHT_MS = 200;  // arrow flight animation, ~0.2s

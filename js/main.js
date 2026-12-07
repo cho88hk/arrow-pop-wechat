@@ -81,7 +81,7 @@
   var prevGameStatus = 'play';
   // When no rewarded-video ad unit is configured, each reward is free
   // once per level (SPEC.md: 免費送一次), not unlimited.
-  var freeRewards = { hint: false, bow: false };
+  var freeRewards = { hint: false, bow: false, slot: false };
 
   var homeRects = [];
   var selectRects = [];
@@ -89,11 +89,12 @@
   var slotRects = [];
   var pickRects = [];
   var barRects = [];
+  var addSlotRect = null;
 
   // Position adapter for Logic.update / fireOnce: slot centres and
   // balloon centres in canvas (CSS) coordinates, from the renderer layout.
   function posAdapter() {
-    var lay = renderer.layoutCache || renderer.layoutForLevel(game.level);
+    var lay = renderer.layoutCache || renderer.layoutForLevel(game.level, game.slots.length);
     return {
       slotPos: function (i) { return renderer.slotPos(i, lay); },
       targetPos: function (b) { return renderer.targetPos(b, lay); },
@@ -114,7 +115,7 @@
     lastStars = 0;
     stuckDismissed = false;
     prevGameStatus = 'play';
-    freeRewards = { hint: false, bow: false };
+    freeRewards = { hint: false, bow: false, slot: false };
     screen = 'play';
     WX.hideBanner();
     WX.setupShare(levelId);
@@ -208,6 +209,28 @@
     });
   }
 
+  // +1 slot for this level only (2026-12-07): same reward flow as
+  // hint / +bow — a completed rewarded view unlocks it; free once
+  // per level while no ad unit is configured.
+  function onAddSlotButton() {
+    if (!game) return;
+    if (game.extraSlotUnlocked) { WX.toast('今關已經加咗一格喇'); return; }
+    if (!WX.AD_UNITS.rewardedVideo) {
+      if (freeRewards.slot) { WX.toast('本關免費加格已用過'); return; }
+      if (!Logic.unlockExtraSlot(game)) return;
+      freeRewards.slot = true;
+      WX.toast('加多一格（廣告未配置，免費一次）');
+      return;
+    }
+    WX.showRewardedVideo().then(function (watched) {
+      if (watched) {
+        if (Logic.unlockExtraSlot(game)) WX.toast('加多一格！');
+      } else {
+        WX.toast('看完廣告才能加多一格');
+      }
+    });
+  }
+
   // ---- input ----
   function hit(rects, x, y) {
     for (var i = 0; i < rects.length; i++) {
@@ -283,7 +306,9 @@
     var p = hit(pickRects, x, y);
     if (p && p.indexOf('pick:') === 0) {
       var color = p.slice(5);
-      if (Logic.selectColor(game, color)) WX.playTap();
+      // One tap places the bow straight into the first empty slot
+      // (2026-12-07: no more tap-colour-then-tap-slot).
+      if (Logic.placeBow(game, color) !== null) WX.playTap();
       else { WX.playBlocked(); WX.vibrateBlocked(); }
       return;
     }
@@ -294,6 +319,11 @@
       else if (res === 'removed') WX.playTap();
       else { WX.playBlocked(); WX.vibrateBlocked(); }
       if (game.status === 'play') stuckDismissed = false;
+      return;
+    }
+    if (addSlotRect && x >= addSlotRect.x && x <= addSlotRect.x + addSlotRect.w &&
+        y >= addSlotRect.y && y <= addSlotRect.y + addSlotRect.h) {
+      onAddSlotButton();
       return;
     }
     var b = hit(barRects, x, y);
@@ -421,6 +451,7 @@
     slotRects = [];
     pickRects = [];
     barRects = [];
+    addSlotRect = null;
 
     if (screen === 'home') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
@@ -429,12 +460,13 @@
     } else if (screen === 'rules') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
       overlayRects = renderer.drawOverlay('規則', [
-        '下面揀一隻色嘅弓，撳空格放上去',
+        '撳下面一隻色嘅弓，直接放上格',
         '弓會自己射最底行嘅同色氣球',
         '上面嘅氣球俾下面擋住，射唔到',
         '爆咗最底行，上面會跌落嚟補位',
         '每把弓得 3 支箭，打完自動走',
         '大氣球佔 2×2 格，要射好多箭',
+        '睇廣告可以加多一格（每關一次）',
         '卡住咗就撳格拎走一把弓',
       ], [{ id: 'rulesBack', label: '返回' }]);
     } else if (screen === 'settings') {
@@ -449,6 +481,7 @@
       slotRects = drawn.slotRects;
       pickRects = drawn.pickRects;
       barRects = drawn.barRects;
+      addSlotRect = drawn.addSlotRect || null;
       if (screen === 'cleared') {
         var nextId = currentLevelId + 1;
         overlayRects = renderer.drawOverlay(
