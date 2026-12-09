@@ -470,6 +470,133 @@ async function autoPlay(levelId) {
       'no cells should be created or lost while the big stays put');
   }
 
+  // 8g. Top-only refill (regression, 2026-12-09 — the big balloon
+  // still didn't fall in real play): with reserves AVAILABLE, popping
+  // the smalls below the big must sink it. The old code refilled the
+  // below segment from behind the big before checking the fall, so
+  // the fall was always 0 and the big never moved until the reserves
+  // drained — the §8e test passed but the user still saw a static
+  // big balloon. Reserves must be consumed only at the top.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(43) });
+    const big = game.board.find((b) => b.type === 'big');
+    big.x = 1; big.y = 1;
+    game.board.forEach((b) => {
+      if (b !== big && b.alive && b.x >= big.x && b.x < big.x + 2) b.alive = false;
+    });
+    const aboveL = { type: 'small', x: 1, y: 0, w: 1, h: 1, color: 'red', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const aboveR = { type: 'small', x: 2, y: 0, w: 1, h: 1, color: 'blue', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const belowL = { type: 'small', x: 1, y: 3, w: 1, h: 1, color: 'green', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const belowR = { type: 'small', x: 2, y: 3, w: 1, h: 1, color: 'yellow', alive: true, hp: 1, maxHp: 1, reserved: false };
+    game.board.push(aboveL, aboveR, belowL, belowR);
+    const before = Logic.reserveLeft(game);
+    check(before > 0 && game.reserves[1].length > 0 && game.reserves[2].length > 0,
+      'test setup: reserves should be available in both big columns (got ' + before + ')');
+    // One column cleared: the big stays (held up by the other side)
+    // and NOTHING is refilled below it — the reserve count is flat.
+    belowL.alive = false;
+    Logic.settleColumn(game, 1);
+    check(big.y === 1, 'big with one column still supported must not fall yet (y ' + big.y + ')');
+    check(Logic.reserveLeft(game) === before,
+      'clearing one column below the big must consume no reserve (before ' + before + ', after ' + Logic.reserveLeft(game) + ')');
+    check(!game.board.some((b) => b.alive && b.type === 'small' && b.x === 1 && b.y === 3),
+      'the cleared column must keep a hole under the big (row 3, col 1)');
+    // Second column cleared: the big sinks to the bottom, the smalls
+    // above slide down behind it, and exactly one reserve balloon
+    // per column enters — at the TOP, not below the big.
+    belowR.alive = false;
+    Logic.settleColumn(game, 2);
+    check(big.y === 2 && big.fallFrom === 1 && big.fallT === 0,
+      'big with both columns cleared must sink to the bottom (y ' + big.y + ', fallFrom ' + big.fallFrom + ')');
+    check(aboveL.y === 1 && aboveR.y === 1,
+      'smalls above the big should slide down behind it to row 1 (got ' + aboveL.y + ', ' + aboveR.y + ')');
+    check(Logic.reserveLeft(game) === before - 2,
+      'sinking the big should consume exactly 2 reserves, one per column at the top (before ' + before + ', after ' + Logic.reserveLeft(game) + ')');
+    [1, 2].forEach((cx) => {
+      const top = game.board.find((b) => b.alive && b.x === cx && b.y === 0);
+      check(!!top && top.fallFrom !== undefined && top.fallFrom < 0,
+        'the new balloon in column ' + cx + ' should drop in from above the board (fallFrom ' + (top && top.fallFrom) + ')');
+    });
+    check(!game.board.some((b) => b.alive && b.type === 'small' && b.x >= 1 && b.x <= 2 && b.y >= 2),
+      'no small balloon may be refilled into the rows the big now occupies');
+    check(Logic.isShootable(game, big),
+      'a big balloon sunk to the board bottom should be shootable');
+  }
+
+  // 8h. One-column support with reserves available: the big stays
+  // put and the hole under it in the other column is NOT refilled.
+  // (Unlike §8f, the reserves are full here — the hole must stay
+  // even though a reserve balloon could have filled it.)
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(73) });
+    const big = game.board.find((b) => b.type === 'big');
+    big.x = 1; big.y = 1;
+    game.board.forEach((b) => {
+      if (b !== big && b.alive && b.x >= big.x && b.x < big.x + 2) b.alive = false;
+    });
+    const aboveL = { type: 'small', x: 1, y: 0, w: 1, h: 1, color: 'red', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const aboveR = { type: 'small', x: 2, y: 0, w: 1, h: 1, color: 'blue', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const support = { type: 'small', x: 2, y: 3, w: 1, h: 1, color: 'green', alive: true, hp: 1, maxHp: 1, reserved: false };
+    game.board.push(aboveL, aboveR, support);
+    const before = Logic.reserveLeft(game);
+    check(before > 0, 'test setup: reserves should be available (got ' + before + ')');
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(big.y === 1 && big.fallFrom === undefined,
+      'big balloon held up on one side must not fall even with reserves available (y ' + big.y + ')');
+    check(support.y === 3, 'the supporting balloon should stay at row 3');
+    check(!game.board.some((b) => b.alive && b.type === 'small' && b.x === 1 && b.y === 3),
+      'the hole under the big in the unsupported column must stay empty (not refilled)');
+    check(Logic.reserveLeft(game) === before,
+      'holding the big up must consume no reserve (before ' + before + ', after ' + Logic.reserveLeft(game) + ')');
+  }
+
+  // 8i. Shootability follows the sink: a big is NOT shootable while
+  // anything is below it in either column, and IS shootable once it
+  // has sunk to the board bottom.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(79) });
+    const big = game.board.find((b) => b.type === 'big');
+    big.x = 1; big.y = 1;
+    game.board.forEach((b) => {
+      if (b !== big && b.alive && b.x >= big.x && b.x < big.x + 2) b.alive = false;
+    });
+    const belowL = { type: 'small', x: 1, y: 3, w: 1, h: 1, color: 'green', alive: true, hp: 1, maxHp: 1, reserved: false };
+    const belowR = { type: 'small', x: 2, y: 3, w: 1, h: 1, color: 'yellow', alive: true, hp: 1, maxHp: 1, reserved: false };
+    game.board.push(belowL, belowR);
+    check(!Logic.isShootable(game, big), 'big with balloons below in both columns must not be shootable');
+    belowL.alive = false;
+    Logic.settleColumn(game, 1);
+    check(!Logic.isShootable(game, big), 'big with a balloon below in one column must not be shootable');
+    belowR.alive = false;
+    Logic.settleColumn(game, 2);
+    check(big.y === 2, 'big should have sunk to the bottom (y ' + big.y + ')');
+    check(Logic.isShootable(game, big), 'big sunk to the board bottom must be shootable');
+  }
+
+  // 8j. After a big balloon pops, its 4 cells fill from ABOVE:
+  // the smalls above slide down and exactly 2 reserve balloons per
+  // column drop in at the top — no duplicates, board full again.
+  {
+    const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(71) });
+    const big = game.board.find((b) => b.type === 'big');
+    const before = Logic.reserveLeft(game);
+    big.alive = false;
+    Logic.settleColumn(game, big.x);
+    Logic.settleColumn(game, big.x + 1);
+    check(boardCells(game) === 5 * 4,
+      'board should be full again after a big pop (got ' + boardCells(game) + ' cells)');
+    check(Logic.reserveLeft(game) === before - 4,
+      'a big pop should consume exactly 4 reserves, 2 per column at the top (before ' + before + ', after ' + Logic.reserveLeft(game) + ')');
+    let newTop = 0;
+    game.board.forEach((b) => {
+      if (b.alive && b.type === 'small' && (b.x === big.x || b.x === big.x + 1) &&
+          b.fallFrom !== undefined && b.fallFrom < 0) newTop++;
+    });
+    check(newTop === 4,
+      'exactly 4 new balloons should have dropped in from above the board (got ' + newTop + ')');
+  }
+
   // 9. Four slots, one-tap place, +1 slot via rewarded video (2026-12-07).
   // 9a. A level starts with 4 slots, not 5, and the extra slot locked.
   {
