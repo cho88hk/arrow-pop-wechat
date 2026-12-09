@@ -160,24 +160,24 @@
   // ---- rewarded grants (free once per level while no ad unit is set) ----
   function grantHint() {
     var t = Logic.hint(game);
-    if (!t) { WX.toast('暫無可提示的氣球'); return; }
+    if (!t) { WX.toast('暂无可提示的气球'); return; }
     return true;
   }
 
   function onHintButton() {
     if (!game) return;
     if (!WX.AD_UNITS.rewardedVideo) {
-      if (freeRewards.hint) { WX.toast('本關免費提示已用過'); return; }
+      if (freeRewards.hint) { WX.toast('本关免费提示已用过'); return; }
       if (!grantHint()) return;
       freeRewards.hint = true;
-      WX.toast('提示（廣告未配置，免費一次）：留意金色圈');
+      WX.toast('提示（广告未配置，免费一次）：留意金色圈');
       return;
     }
     WX.showRewardedVideo().then(function (watched) {
       if (watched) {
         if (grantHint()) WX.toast('提示：留意金色圈');
       } else {
-        WX.toast('看完廣告才能獲得提示');
+        WX.toast('看完广告才能获得提示');
       }
     });
   }
@@ -197,15 +197,15 @@
   function onAddBowButton() {
     if (!game) return;
     if (!WX.AD_UNITS.rewardedVideo) {
-      if (freeRewards.bow) { WX.toast('本關免費 +弓 已用過'); return; }
+      if (freeRewards.bow) { WX.toast('本关免费 +弓 已用过'); return; }
       freeRewards.bow = true;
       grantBow();
-      WX.toast('+1 弓（廣告未配置，免費一次）');
+      WX.toast('+1 弓（广告未配置，免费一次）');
       return;
     }
     WX.showRewardedVideo().then(function (watched) {
       if (watched) grantBow();
-      else WX.toast('看完廣告才能獲得多一把弓');
+      else WX.toast('看完广告才能获得多一把弓');
     });
   }
 
@@ -214,19 +214,19 @@
   // per level while no ad unit is configured.
   function onAddSlotButton() {
     if (!game) return;
-    if (game.extraSlotUnlocked) { WX.toast('今關已經加咗一格喇'); return; }
+    if (game.extraSlotUnlocked) { WX.toast('本关已经加了一格'); return; }
     if (!WX.AD_UNITS.rewardedVideo) {
-      if (freeRewards.slot) { WX.toast('本關免費加格已用過'); return; }
+      if (freeRewards.slot) { WX.toast('本关免费加格已用过'); return; }
       if (!Logic.unlockExtraSlot(game)) return;
       freeRewards.slot = true;
-      WX.toast('加多一格（廣告未配置，免費一次）');
+      WX.toast('加多一格（广告未配置，免费一次）');
       return;
     }
     WX.showRewardedVideo().then(function (watched) {
       if (watched) {
         if (Logic.unlockExtraSlot(game)) WX.toast('加多一格！');
       } else {
-        WX.toast('看完廣告才能加多一格');
+        WX.toast('看完广告才能加多一格');
       }
     });
   }
@@ -459,21 +459,21 @@
       selectRects = renderer.drawLevelSelect(progress);
     } else if (screen === 'rules') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
-      overlayRects = renderer.drawOverlay('規則', [
-        '撳下面一隻色嘅弓，直接放上格',
-        '弓會自己射最底行嘅同色氣球',
-        '上面嘅氣球俾下面擋住，射唔到',
-        '爆咗最底行，上面會跌落嚟補位',
-        '每把弓得 3 支箭，打完自動走',
-        '大氣球佔 2×2 格，要射好多箭',
-        '睇廣告可以加多一格（每關一次）',
-        '卡住咗就撳格拎走一把弓',
+      overlayRects = renderer.drawOverlay('规则', [
+        '按下面一只颜色的弓，直接放上格',
+        '弓会自动射最底行的同色气球',
+        '上面的气球被下面挡住，射不到',
+        '爆了最底行，上面的会掉下来补位',
+        '每把弓有 5 支箭，打完自动离开',
+        '大气球占 2×2 格，数字是还要射的箭数',
+        '看广告可以加多一格（每关一次）',
+        '卡住了就按格子拿走一把弓',
       ], [{ id: 'rulesBack', label: '返回' }]);
     } else if (screen === 'settings') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
       var st = WX.loadSettings();
-      overlayRects = renderer.drawOverlay('設置', ['音效開關'], [
-        { id: 'soundToggle', label: '音效：' + (st.sound !== false ? '開' : '關') },
+      overlayRects = renderer.drawOverlay('设置', ['音效开关'], [
+        { id: 'soundToggle', label: '音效：' + (st.sound !== false ? '开' : '关') },
         { id: 'settingsBack', label: '返回' },
       ]);
     } else if (game) {
@@ -485,24 +485,24 @@
       if (screen === 'cleared') {
         var nextId = currentLevelId + 1;
         overlayRects = renderer.drawOverlay(
-          '過關！',
-          ['分數 ' + game.score, '第 ' + currentLevelId + ' 關完成'],
+          '过关！',
+          ['分数 ' + game.score, '第 ' + currentLevelId + ' 关完成'],
           [
-            { id: 'next', label: nextId <= LevelData.LEVELS.length ? '下一關' : '完成' },
+            { id: 'next', label: nextId <= LevelData.LEVELS.length ? '下一关' : '完成' },
             { id: 'share', label: '分享' },
-            { id: 'select', label: '選關' },
+            { id: 'select', label: '选关' },
           ],
           { stars: lastStars });
       } else if (screen === 'failed') {
         overlayRects = renderer.drawOverlay(
-          '弓用晒喇',
-          ['仲有氣球未爆', '重開再試一次'],
-          [{ id: 'restart', label: '重開', primary: true }, { id: 'select', label: '選關' }]);
+          '弓用完了',
+          ['还有气球没爆', '重开再试一次'],
+          [{ id: 'restart', label: '重开', primary: true }, { id: 'select', label: '选关' }]);
       } else if (game.status === 'stuck' && !stuckDismissed) {
         overlayRects = renderer.drawOverlay(
-          '卡住咗',
-          ['格入面嘅弓，顏色唔啱最底行', '撳格拎走一把，再放啱色嗰把'],
-          [{ id: 'gotit', label: '知道了' }, { id: 'restart', label: '重開' }]);
+          '卡住了',
+          ['格子里的弓，颜色不合最底行', '按格子拿走一把，再放一把合适颜色的'],
+          [{ id: 'gotit', label: '知道了' }, { id: 'restart', label: '重开' }]);
       }
     }
 

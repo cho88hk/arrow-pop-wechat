@@ -199,7 +199,7 @@
   var shareLevelId = 1;
   function sharePayload() {
     return {
-      title: '射箭消除：撳色放弓，箭自己射爆氣球！',
+      title: '射箭消除：按颜色放弓，箭自己射爆气球！',
       query: 'level=' + shareLevelId,
     };
   }
@@ -217,7 +217,7 @@
     } catch (e) { /* ignore */ }
   }
   function shareLevel(levelId) {
-    if (!isWeChat()) { toast('分享需在微信內打開'); return false; }
+    if (!isWeChat()) { toast('分享需在微信内打开'); return false; }
     try {
       shareLevelId = levelId;
       wx.shareAppMessage(sharePayload());

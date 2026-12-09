@@ -137,9 +137,9 @@
     // Inventory counts TOTAL hits (visible + reserve + big HP), so
     // refill levels stay solvable by construction.
     game.inventory = LevelData.inventoryForGame(game.board, game.reserves, level.colors);
-    game.msg = '第 ' + level.id + ' 關：' + level.colors.length + ' 色' +
-      (level.bigHp ? ' · 大氣球要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行' +
-      (reserveN ? ' · 後備 ' + reserveN + ' 粒' : '');
+    game.msg = '第 ' + level.id + ' 关：' + level.colors.length + ' 色' +
+      (level.bigHp ? ' · 大气球要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行' +
+      (reserveN ? ' · 后备 ' + reserveN + ' 粒' : '');
     return game;
   }
 
@@ -332,7 +332,7 @@
     // a clear board with balloons still queued is not a win yet.
     if (remaining(game).length === 0 && reserveLeft(game) === 0) {
       game.status = 'win';
-      game.msg = '🎉 過關！分數 ' + game.score;
+      game.msg = '🎉 过关！分数 ' + game.score;
       return;
     }
     var noBowsLeft = bowsLeft(game) === 0 &&
@@ -340,13 +340,13 @@
       game.projectiles.length === 0;
     if (noBowsLeft && remainingTotal(game) > 0) {
       game.status = 'fail';
-      game.msg = '弓用晒，仲有氣球剩 — 重玩本關';
+      game.msg = '弓用完了，还有气球剩下 — 重新玩本关';
       return;
     }
     if (isStuck(game)) {
       game.status = 'stuck';
       game.stuckEver = true;
-      game.msg = '😵 卡住咗：最底行無啱色，撳格拎走一把再放啱色';
+      game.msg = '😵 卡住了：最底行没有合适颜色，按格子拿走一把再放一把合适的';
     } else if (game.status === 'stuck') {
       game.status = 'play';
     }
@@ -355,13 +355,13 @@
   function selectColor(game, color) {
     if (game.status !== 'play' && game.status !== 'stuck') return false;
     if ((game.inventory[color] || 0) <= 0) {
-      game.msg = LevelData.COLORS[color].name + '色弓用晒喇';
+      game.msg = LevelData.COLORS[color].name + '色弓用完了';
       return false;
     }
     game.selected = (game.selected === color) ? null : color;
     game.msg = game.selected
-      ? '已揀 ' + LevelData.COLORS[game.selected].name + '色弓，撳上面空格放上去'
-      : '取消選擇';
+      ? '已选 ' + LevelData.COLORS[game.selected].name + '色弓，按上面的空格放上去'
+      : '取消选择';
     return true;
   }
 
@@ -373,7 +373,7 @@
   function placeBow(game, color) {
     if (game.status !== 'play' && game.status !== 'stuck') return null;
     if ((game.inventory[color] || 0) <= 0) {
-      game.msg = LevelData.COLORS[color].name + '色弓用晒喇';
+      game.msg = LevelData.COLORS[color].name + '色弓用完了';
       return null;
     }
     var idx = -1;
@@ -381,13 +381,13 @@
       if (!game.slots[i]) { idx = i; break; }
     }
     if (idx < 0) {
-      game.msg = '格滿咗，先拎走一把';
+      game.msg = '格子满了，先拿走一把';
       return null;
     }
     game.inventory[color] -= 1;
     game.slots[idx] = { color: color, ammo: LevelData.BOW_AMMO, id: nextBowId++ };
     game.selected = null;
-    game.msg = LevelData.COLORS[color].name + '色弓放咗上去，自己射最底行';
+    game.msg = LevelData.COLORS[color].name + '色弓放上去了，自己射最底行';
     if (game.status === 'stuck') game.status = 'play';
     checkEnd(game);
     return idx;
@@ -401,7 +401,7 @@
     if (game.extraSlotUnlocked) return false;
     game.extraSlotUnlocked = true;
     game.slots.push(null);
-    game.msg = '加多一格！今關多一把弓位';
+    game.msg = '加多一格！本关多一个弓位';
     return true;
   }
 
@@ -414,24 +414,24 @@
     var bow = game.slots[slotIdx];
     if (bow) {
       game.slots[slotIdx] = null;
-      game.msg = '拎走' + LevelData.COLORS[bow.color].name + '色弓（剩低嘅箭唔退）';
+      game.msg = '拿走' + LevelData.COLORS[bow.color].name + '色弓（剩下的箭不退）';
       if (game.status === 'stuck') game.status = 'play';
       checkEnd(game);
       return 'removed';
     }
     if (!game.selected) {
-      game.msg = '先撳下面揀一隻色嘅弓';
+      game.msg = '先按下面选一只颜色的弓';
       return null;
     }
     if ((game.inventory[game.selected] || 0) <= 0) {
-      game.msg = LevelData.COLORS[game.selected].name + '色弓用晒喇';
+      game.msg = LevelData.COLORS[game.selected].name + '色弓用完了';
       return null;
     }
     game.inventory[game.selected] -= 1;
     game.slots[slotIdx] = {
       color: game.selected, ammo: LevelData.BOW_AMMO, id: nextBowId++,
     };
-    game.msg = LevelData.COLORS[game.selected].name + '色弓放咗上去，自己射最底行';
+    game.msg = LevelData.COLORS[game.selected].name + '色弓放上去了，自己射最底行';
     game.selected = null;
     checkEnd(game);
     return 'placed';
@@ -455,6 +455,9 @@
       }
       if (!target) return; // waits, does not waste ammo
       bow.ammo -= 1;
+      // Ammo-badge pop: the renderer scales the number badge
+      // 1.25 -> 1.0 over ~0.12s; advanced by update(dt) below.
+      bow.badgePop = 0;
       target.reserved = true;
       var from = pos.slotPos(si);
       var to = pos.targetPos(target);
@@ -503,6 +506,14 @@
         b.fallT = Math.min(1, b.fallT + dt / LevelData.FALL_SECONDS);
       }
     });
+    // Ammo-badge pop: advances 0 -> 0.12s after a shot, then clears
+    // (the renderer reads it as a scale, 1.25 -> 1.0). Purely visual.
+    game.slots.forEach(function (bow) {
+      if (bow && bow.badgePop !== undefined && bow.badgePop !== null) {
+        bow.badgePop += dt;
+        if (bow.badgePop >= 0.12) bow.badgePop = null;
+      }
+    });
     if (game.status === 'play') {
       game.fireTimerMs += dt * 1000;
       if (game.fireTimerMs >= LevelData.FIRE_INTERVAL_MS) {
@@ -523,7 +534,7 @@
         if (t.type === 'big') {
           t.hp -= 1;
           game.pops.push({ x: t.x, y: t.y, w: t.w, h: t.h, t: 0, color: t.color,
-            label: t.hp > 0 ? '-1  剩 ' + t.hp : '+50' });
+            label: t.hp > 0 ? '-1' : '+50' });
           game.bursts.push({ x: p.tx, y: p.ty, t: 0, color: p.color, big: true });
           if (t.hp <= 0) {
             t.alive = false;
@@ -560,7 +571,7 @@
       if (!bow.leaving && bow.ammo > 0 && !hasColorLeft(game, bow.color)) {
         bow.leaving = true;
         bow.leaveIn = 0.3;
-        game.msg = LevelData.COLORS[bow.color].name + '色氣球清晒，把弓自己走';
+        game.msg = LevelData.COLORS[bow.color].name + '色气球清完了，弓自己离开';
       }
       if (!bow.leaving) return;
       bow.leaveIn -= dt;
@@ -589,7 +600,7 @@
   // Rewarded-video grant: +1 bow of the given colour in inventory.
   function grantBow(game, color) {
     game.inventory[color] = (game.inventory[color] || 0) + 1;
-    game.msg = '獎勵：' + LevelData.COLORS[color].name + '色弓 +1';
+    game.msg = '奖励：' + LevelData.COLORS[color].name + '色弓 +1';
     if (game.status === 'stuck') { game.status = 'play'; checkEnd(game); }
   }
 

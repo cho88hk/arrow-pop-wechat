@@ -81,6 +81,8 @@ async function autoPlay(levelId) {
     const game = Logic.createGame(level, { rng: Logic.mulberry32(42) });
     check(level.colors.length === expectedColors[i],
       'L' + level.id + ': ' + level.colors.length + ' colours, expected ' + expectedColors[i]);
+    check(level.rows === [3, 3, 4, 4, 4, 5, 5, 5, 7, 7][i],
+      'L' + level.id + ': ' + level.rows + ' rows, expected ' + [3, 3, 4, 4, 4, 5, 5, 5, 7, 7][i] + ' (L9/L10 are 7 rows since 2026-12-09)');
     check(boardCells(game) === level.cols * level.rows,
       'L' + level.id + ': board covers all ' + (level.cols * level.rows) + ' cells');
     const bigs = game.board.filter((b) => b.type === 'big');
@@ -94,16 +96,16 @@ async function autoPlay(levelId) {
       check(b.x + 2 <= level.cols && b.y + 2 <= level.rows,
         'L' + level.id + ': big balloon inside the board');
     }
-    // Inventory formula: ceil(TOTAL hits/3)+1 per colour, and enough
+    // Inventory formula: ceil(TOTAL hits/5)+1 per colour, and enough
     // ammo — total hits include the reserves, so refill levels stay
-    // solvable by construction.
+    // solvable by construction. (BOW_AMMO 5 since 2026-12-09.)
     const hits = LevelData.hitsNeededWithReserves(game.board, game.reserves);
     const inv = LevelData.inventoryForGame(game.board, game.reserves, level.colors);
     level.colors.forEach((c) => {
-      check(inv[c] === Math.ceil((hits[c] || 0) / 3) + 1,
-        'L' + level.id + ' ' + c + ': inventory ' + inv[c] + ' != ceil(' + (hits[c] || 0) + '/3)+1');
-      check(inv[c] * 3 >= (hits[c] || 0),
-        'L' + level.id + ' ' + c + ': inventory ammo ' + (inv[c] * 3) + ' < hits ' + (hits[c] || 0));
+      check(inv[c] === Math.ceil((hits[c] || 0) / 5) + 1,
+        'L' + level.id + ' ' + c + ': inventory ' + inv[c] + ' != ceil(' + (hits[c] || 0) + '/5)+1');
+      check(inv[c] * 5 >= (hits[c] || 0),
+        'L' + level.id + ' ' + c + ': inventory ammo ' + (inv[c] * 5) + ' < hits ' + (hits[c] || 0));
     });
     check(JSON.stringify(inv) === JSON.stringify(game.inventory),
       'L' + level.id + ': game inventory matches the formula');
@@ -188,7 +190,7 @@ async function autoPlay(levelId) {
     game.inventory = {};
     game.level.colors.forEach((c) => { game.inventory[c] = 0; });
     for (let i = 0; i < game.slots.length; i++) {
-      game.slots[i] = { color: other, ammo: 3, id: 900 + i };
+      game.slots[i] = { color: other, ammo: 5, id: 900 + i };
     }
     Logic.checkEnd(game);
     check(game.status === 'stuck', 'full slots of non-matching bows should be stuck (got ' + game.status + ')');
@@ -220,7 +222,13 @@ async function autoPlay(levelId) {
   }
 
   // 5c. Bow leaving is driven by update(dt), not setTimeout: spend all
-  // 3 arrows and the slot must be free again after the frame loop runs.
+  // 5 arrows and the slot must be free again after the frame loop runs.
+  // Test setup: make the whole board + reserves the bow's colour, so
+  // a shootable target of that colour always exists. (With 3 arrows
+  // this passed on the raw board by luck; with 5, the last arrow can
+  // starve when the remaining balloons of that colour are all blocked
+  // behind other colours — the real game then wants a second bow, but
+  // this test is only about the leaving path.)
   {
     const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(19) });
     const color = Logic.shootableTargets(game)[0].color;
@@ -228,6 +236,11 @@ async function autoPlay(levelId) {
     Logic.tapSlot(game, 0);
     const bow = game.slots[0];
     check(!!bow, 'test setup: bow should be placed');
+    game.board.forEach((b) => { if (b.color !== color) b.alive = false; });
+    Object.keys(game.reserves).forEach((x) => {
+      game.reserves[x] = game.reserves[x].map(() => color);
+    });
+    game.reserveLeft = Logic.reserveLeft(game);
     let guard = 0;
     while (game.slots[0] === bow && guard < 1000) {
       guard += 1;
@@ -249,7 +262,7 @@ async function autoPlay(levelId) {
       game.reserves[x] = game.reserves[x].filter((c) => c !== color);
     });
     game.reserveLeft = Logic.reserveLeft(game);
-    game.slots[0] = { color: color, ammo: 3, id: 801 };
+    game.slots[0] = { color: color, ammo: 5, id: 801 };
     Logic.update(game, 0.05, POS);
     check(!!game.slots[0] && game.slots[0].leaving,
       'a bow of an exhausted colour should start leaving');
@@ -386,7 +399,7 @@ async function autoPlay(levelId) {
     game.board.forEach((b) => { if (b.color === color) b.alive = false; });
     check(Logic.hasColorLeft(game, color),
       'colour with reserve balloons left should count as still present');
-    game.slots[0] = { color: color, ammo: 3, id: 802 };
+    game.slots[0] = { color: color, ammo: 5, id: 802 };
     Logic.update(game, 0.05, POS);
     check(!game.slots[0].leaving,
       'a bow of a colour still in the reserves must not start leaving');
@@ -473,15 +486,15 @@ async function autoPlay(levelId) {
     game.slots[1] = { color: 'blue', ammo: 3, id: 901 };
     const idx = Logic.placeBow(game, color);
     check(idx === 0, 'placeBow should use the first empty slot (got ' + idx + ')');
-    check(game.slots[0] && game.slots[0].color === color && game.slots[0].ammo === 3,
-      'the placed bow should be in slot 0 with 3 arrows');
+    check(game.slots[0] && game.slots[0].color === color && game.slots[0].ammo === 5,
+      'the placed bow should be in slot 0 with 5 arrows');
     check(game.inventory[color] === before - 1, 'placeBow should spend one bow from inventory');
   }
   // 9c. placeBow with full slots returns null and spends nothing.
   {
     const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(61) });
     const color = game.level.colors[0];
-    for (let i = 0; i < game.slots.length; i++) game.slots[i] = { color: 'blue', ammo: 3, id: 910 + i };
+    for (let i = 0; i < game.slots.length; i++) game.slots[i] = { color: 'blue', ammo: 5, id: 910 + i };
     const before = game.inventory[color];
     check(Logic.placeBow(game, color) === null, 'placeBow with full slots should return null');
     check(game.inventory[color] === before, 'placeBow with full slots must not spend inventory');
@@ -512,14 +525,74 @@ async function autoPlay(levelId) {
     Logic.unlockExtraSlot(game);
     const color = Logic.shootableTargets(game)[0].color;
     const other = game.level.colors.find((c) => c !== color);
-    for (let i = 0; i < 4; i++) game.slots[i] = { color: other, ammo: 3, id: 920 + i };
+    for (let i = 0; i < 4; i++) game.slots[i] = { color: other, ammo: 5, id: 920 + i };
     const idx = Logic.placeBow(game, color);
     check(idx === 4, 'with slots 0-3 full, placeBow should use the extra slot 4 (got ' + idx + ')');
     Logic.fireOnce(game, POS);
-    check(game.slots[4].ammo === 2,
+    check(game.slots[4].ammo === 4,
       'the bow in the extra slot should fire and spend an arrow (ammo ' + (game.slots[4] && game.slots[4].ammo) + ')');
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill');
+  // 10. Ammo 5 + number badge, 7-row boards (2026-12-09).
+  // 10a. A placed bow starts with 5 arrows and counts down
+  // 5 -> 4 -> 3 -> 2 -> 1, then leaves (the badge never shows 0 —
+  // the renderer hides it at 0). The badge pop arms on each shot:
+  // badgePop is 0 right after the firing step, then clears after 0.12s.
+  {
+    check(LevelData.BOW_AMMO === 5, 'BOW_AMMO should be 5 (got ' + LevelData.BOW_AMMO + ')');
+    const game = Logic.createGame(LevelData.levelById(1), { rng: Logic.mulberry32(83) });
+    const color = Logic.shootableTargets(game)[0].color;
+    Logic.placeBow(game, color);
+    const bow = game.slots[0];
+    check(!!bow && bow.ammo === 5, 'a placed bow should start with 5 arrows (got ' + (bow && bow.ammo) + ')');
+    // Same single-colour setup as 5c: guarantee a shootable target
+    // of this colour for all 5 shots.
+    game.board.forEach((b) => { if (b.color !== color) b.alive = false; });
+    Object.keys(game.reserves).forEach((x) => {
+      game.reserves[x] = game.reserves[x].map(() => color);
+    });
+    game.reserveLeft = Logic.reserveLeft(game);
+    const seq = [bow.ammo];
+    let guard = 0, popChecked = false;
+    while (game.slots[0] === bow && guard < 4000) {
+      guard += 1;
+      const before = bow.ammo;
+      Logic.update(game, 0.05, POS);
+      if (bow.ammo !== before) {
+        seq.push(bow.ammo);
+        if (!popChecked && bow.ammo === 4) {
+          check(bow.badgePop === 0, 'badge pop should arm (badgePop 0) on the shot that spends an arrow (got ' + bow.badgePop + ')');
+          Logic.update(game, 0.05, POS);
+          check(bow.badgePop === 0.05, 'badge pop should advance with update(dt) (got ' + bow.badgePop + ')');
+          Logic.update(game, 0.1, POS);
+          check(bow.badgePop === null, 'badge pop should clear after 0.12s (got ' + bow.badgePop + ')');
+          popChecked = true;
+        }
+      }
+    }
+    check(seq.join(',') === '5,4,3,2,1,0',
+      'ammo should count down 5,4,3,2,1,0 (got ' + seq.join(',') + ')');
+    check(game.slots[0] !== bow, 'the bow should leave its slot after its 5 arrows are spent');
+    check(popChecked, 'the badge-pop timing should have been exercised');
+  }
+  // 10b. L9/L10 boards are 6 cols x 7 rows (42 cells) with the big
+  // balloon still 2x2 inside them; totals grow with the visible board.
+  {
+    [9, 10].forEach((id) => {
+      const level = LevelData.levelById(id);
+      const game = Logic.createGame(level, { rng: Logic.mulberry32(89 + id) });
+      check(level.cols === 6 && level.rows === 7,
+        'L' + id + ' should be 6x7 (got ' + level.cols + 'x' + level.rows + ')');
+      check(boardCells(game) === 42,
+        'L' + id + ' board should cover 42 cells (got ' + boardCells(game) + ')');
+      const big = game.board.find((b) => b.type === 'big');
+      check(!!big && big.x + 2 <= 6 && big.y + 2 <= 7,
+        'L' + id + ' big balloon should sit inside the 7-row board');
+      check(Logic.remainingTotal(game) === 42 - 3 + level.reserve,
+        'L' + id + ' total balloons should be 39 + reserve (got ' + Logic.remainingTotal(game) + ')');
+    });
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill, ammo-5 badge, 7-row boards');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();

@@ -1,8 +1,10 @@
 // renderer.js — Canvas 2D drawing for arrow-pop-wechat.
-// "Candy sky" style (2026-12-06 restyle): soft blue gradient backdrop,
-// glossy rounded panels/buttons with offset shadows and top gloss,
-// high-saturation candy palette, thick white outlines. Balloons use the
-// PNG sprites (images/, transparent) with Canvas fallbacks while a
+// "Toy Sticker" style v2 (2026-12-09, docs/art-direction-v2.md):
+// every UI element is a die-cut sticker — flat saturated colour,
+// thick dark-cocoa outline, hard offset shadow, no gloss gradients.
+// Home is a warm sunset, the play screen a honey background with
+// polka dots and a deep teal board panel. Balloons use the PNG
+// sprites (images/, transparent) with Canvas fallbacks while a
 // sprite is loading or if a file is missing; bows are drawn so they
 // stay readable at slot size. No realistic military, no blood.
 // Returns rect lists ({id,x,y,w,h}) so main.js can route taps.
@@ -17,23 +19,26 @@
     ? require('./logic.js')
     : root.Logic;
 
-  // ---- palette ----
-  var INK = '#4a3b2a';
-  var MUTED = '#9a8a76';
-  var LINE = '#ecdfc8';
-  var BG_TOP = '#f8fdff';
-  var BG_BOTTOM = '#dcefff';
-  var PANEL = '#fffdf8';
+  // ---- palette (Toy Sticker v2, docs/art-direction-v2.md) ----
+  var INK = '#3a2a18';          // dark cocoa: all outlines + body text
+  var MUTED = '#8a7a63';
+  var LINE = '#e8d9bd';
+  var BG_TOP = '#ffe6ae';       // warm honey play background
+  var BG_BOTTOM = '#ffcf8a';
+  var PANEL = '#fffdf6';        // warm white sticker card
   var WHITE = '#ffffff';
-  var SKY_TOP = '#53b4f0';
-  var SKY_BOTTOM = '#cdeeff';
-  var PINK = '#ff6fa5';
-  var ORANGE = '#ff9f43';
-  var GREEN_TOP = '#9ceb63';
-  var GREEN_BOTTOM = '#4fb52b';
+  var SKY_TOP = '#ffcf5e';      // sunset home: yellow -> orange -> red-orange
+  var SKY_MID = '#ff9e57';
+  var SKY_BOTTOM = '#ff7a5c';
+  var PINK = '#ff5f8f';         // title gradient start
+  var ORANGE = '#ff8a1e';       // title gradient end, +1 slot pill
+  var GREEN_TOP = '#4fbf3a';    // flat PLAY green (no gradient)
+  var GREEN_BOTTOM = '#4fbf3a';
   var GOLD = '#ffc300';
   var GOLD_DARK = '#8a5a00';
-  var BOARD_BORDER = '#efdcb4';
+  var BOARD_BORDER = '#ffffff'; // 4px white border on the teal board
+  var BOARD_TEAL = '#0f6b78';   // deep teal board panel
+  var EMPTY_SLOT = '#ffefd0';   // pale empty-slot sticker
 
   var SPRITE_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange'];
 
@@ -96,32 +101,22 @@
     c.closePath();
   };
 
-  // Glossy rounded button with an offset shadow (cheap depth), a top
-  // highlight, and optional drawn icon. `opts.bg` may be any colour;
-  // white buttons get a warm cream gradient. `opts.vertical` stacks the
-  // icon above the label (used by the play-screen dock).
+  // Sticker button (v2): flat fill, hard offset shadow, thick cocoa
+  // outline, no gloss gradient. `opts.vertical` stacks the icon above
+  // the label (used by the play-screen dock).
   Renderer.prototype.button = function (x, y, w, h, label, opts) {
     var c = this.ctx;
     opts = opts || {};
     var bg = opts.bg || WHITE;
-    var isWhite = (bg === WHITE || bg === '#ffffff');
     var r = opts.radius != null ? opts.radius : Math.min(h / 2, 16);
     if (opts.shadow !== false) {
-      c.fillStyle = 'rgba(74,59,42,0.14)';
+      c.fillStyle = 'rgba(58,42,24,0.35)';
       this.roundRect(x, y + 4, w, h, r); c.fill();
     }
-    var top = isWhite ? '#ffffff' : shade(bg, 0.22);
-    var bot = isWhite ? '#fdf6e9' : shade(bg, -0.14);
-    c.fillStyle = vGrad(c, x, y, x, y + h, top, bot);
+    c.fillStyle = bg;
     this.roundRect(x, y, w, h, r); c.fill();
-    // top gloss
-    c.save();
-    this.roundRect(x + 2, y + 2, w - 4, h * 0.5, Math.max(4, r - 2)); c.clip();
-    c.fillStyle = 'rgba(255,255,255,0.28)';
-    c.fillRect(x + 2, y + 2, w - 4, h * 0.5);
-    c.restore();
-    c.strokeStyle = opts.border || (isWhite ? LINE : shade(bg, -0.28));
-    c.lineWidth = opts.selected ? 3 : 2;
+    c.strokeStyle = opts.border || INK;
+    c.lineWidth = opts.selected ? 3 : 3;
     this.roundRect(x, y, w, h, r); c.stroke();
     c.lineWidth = 1;
     var fg = opts.color || INK;
@@ -226,14 +221,15 @@
     c.lineWidth = 1;
   };
 
-  // Rounded "pill" used by HUD chips.
+  // Rounded "pill" used by HUD chips: white sticker, hard shadow,
+  // 2px cocoa outline (v2).
   Renderer.prototype.chip = function (x, y, w, h, label, bg, fg, iconName, iconColor) {
     var c = this.ctx;
-    c.fillStyle = 'rgba(60,90,120,0.12)';
-    this.roundRect(x, y + 2, w, h, h / 2); c.fill();
+    c.fillStyle = 'rgba(58,42,24,0.28)';
+    this.roundRect(x, y + 3, w, h, h / 2); c.fill();
     c.fillStyle = bg;
     this.roundRect(x, y, w, h, h / 2); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1.5;
+    c.strokeStyle = INK; c.lineWidth = 2;
     this.roundRect(x, y, w, h, h / 2); c.stroke(); c.lineWidth = 1;
     var tx = x + w / 2;
     if (iconName) {
@@ -332,33 +328,47 @@
     };
   };
 
-  // Soft sky backdrop used by the level select and the play screen.
+  // Warm honey backdrop (v2) used by the level select and the play
+  // screen: flat honey gradient + white polka dots.
   Renderer.prototype.clear = function () {
     var c = this.ctx, W = this.W, H = this.H;
     c.fillStyle = vGrad(c, 0, 0, 0, H, BG_TOP, BG_BOTTOM);
     c.fillRect(0, 0, W, H);
-    // a few very faint bubbles for depth
-    c.fillStyle = 'rgba(255,255,255,0.45)';
-    var dots = [[0.10, 0.14, 26], [0.90, 0.10, 15], [0.82, 0.62, 20], [0.08, 0.70, 17]];
-    for (var i = 0; i < dots.length; i++) {
-      c.beginPath(); c.arc(W * dots[i][0], H * dots[i][1], dots[i][2], 0, Math.PI * 2); c.fill();
+    // white polka dots, alpha 0.35
+    c.fillStyle = 'rgba(255,255,255,0.35)';
+    var step = 56;
+    for (var yy = step / 2; yy < H; yy += step) {
+      for (var xx = step / 2; xx < W; xx += step) {
+        var ox = (Math.floor(yy / step) % 2 === 0) ? 0 : step / 2;
+        c.beginPath(); c.arc(xx + ox, yy, 5, 0, Math.PI * 2); c.fill();
+      }
     }
   };
 
-  // Home-screen sky: deep-to-pale blue gradient, a warm sun glow, and
-  // drifting clouds. Drawn every frame so it can animate gently.
+  // Home-screen sunset (v2): yellow -> orange -> red-orange gradient,
+  // a pale-yellow sun top-centre (clear of the gear and stars pill),
+  // and drifting clouds. Drawn every frame so it can animate gently.
   Renderer.prototype.fillSky = function () {
     var c = this.ctx, W = this.W, H = this.H;
     var t = this.timeMs || 0;
-    c.fillStyle = vGrad(c, 0, 0, 0, H, SKY_TOP, SKY_BOTTOM);
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, SKY_TOP);
+    g.addColorStop(0.55, SKY_MID);
+    g.addColorStop(1, SKY_BOTTOM);
+    c.fillStyle = g;
     c.fillRect(0, 0, W, H);
-    var sx = W - 54, sy = (this.safeTop || 0) + 44;
-    var sg = c.createRadialGradient(sx, sy, 6, sx, sy, 80);
-    sg.addColorStop(0, 'rgba(255,247,205,0.95)');
-    sg.addColorStop(0.45, 'rgba(255,236,150,0.42)');
-    sg.addColorStop(1, 'rgba(255,236,150,0)');
+    var sx = W / 2, sy = (this.safeTop || 0) + 38;
+    var sg = c.createRadialGradient(sx, sy, 6, sx, sy, 78);
+    sg.addColorStop(0, 'rgba(255,250,220,0.98)');
+    sg.addColorStop(0.5, 'rgba(255,240,170,0.55)');
+    sg.addColorStop(1, 'rgba(255,240,170,0)');
     c.fillStyle = sg;
-    c.beginPath(); c.arc(sx, sy, 80, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(sx, sy, 78, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff3c4';
+    c.beginPath(); c.arc(sx, sy, 30, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(sx, sy, 30, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1;
     var drift = Math.sin(t / 5200) * 8;
     drawCloud(c, 22 + drift, 190 + Math.sin(t / 4300) * 4, 0.7);
     drawCloud(c, W - 100 - drift, 258, 0.52);
@@ -464,9 +474,38 @@
     c.fill();
   };
 
-  // Rings, HP bar and the 「剩 X 箭」 label stay Canvas-drawn: they are
-  // UI, not sprite art. Non-shootable balloons stay colourful (72%)
-  // instead of washing out — only their glow is removed.
+  // Round number badge (v2, sticker style): coloured fill, 3px white
+  // ring, hard shadow, white bold number — and nothing else, no words
+  // (2026-12-09: 不用寫到咁明). Used by the bow ammo badge and the
+  // big-balloon HP badge. `scale` pops the badge 1.25 -> 1.0 on a shot;
+  // pass 1 (or omit) for a static badge. Two-digit numbers shrink
+  // their font so they still fit inside the circle.
+  Renderer.prototype.numBadge = function (cx, cy, r, fill, text, scale) {
+    var c = this.ctx;
+    var s = (scale === undefined || scale === null) ? 1 : scale;
+    c.save();
+    c.translate(cx, cy);
+    if (s !== 1) c.scale(s, s);
+    c.fillStyle = 'rgba(58,42,24,0.35)';
+    c.beginPath(); c.arc(1.5, 3, r, 0, Math.PI * 2); c.fill();
+    c.fillStyle = fill;
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#ffffff'; c.lineWidth = 3;
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+    var label = String(text);
+    var fs = label.length > 1 ? Math.round(r * 0.82) : Math.round(r * 1.05);
+    c.fillStyle = '#ffffff';
+    c.font = 'bold ' + fs + 'px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(label, 0, 1);
+    c.textBaseline = 'alphabetic';
+    c.restore();
+    c.lineWidth = 1;
+  };
+
+  // Rings stay Canvas-drawn: they are UI, not sprite art.
+  // Non-shootable balloons stay colourful (72%) instead of washing
+  // out — only their glow is removed.
   Renderer.prototype.hintRing = function (cx, cy, r, t) {
     var c = this.ctx;
     c.save();
@@ -484,34 +523,6 @@
       c.fill();
     }
     c.lineWidth = 1;
-  };
-
-  Renderer.prototype.hpBar = function (cx, y, w, frac, col) {
-    var c = this.ctx, h = 10, x = cx - w / 2;
-    c.fillStyle = 'rgba(40,32,20,0.28)';
-    this.roundRect(x - 2, y - 2, w + 4, h + 4, (h + 4) / 2); c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.55)';
-    this.roundRect(x, y, w, h, h / 2); c.fill();
-    var f = Math.max(0, Math.min(1, frac));
-    if (f > 0) {
-      var g = vGrad(c, 0, y, 0, y + h, '#ffffff', col.main);
-      c.fillStyle = g;
-      this.roundRect(x, y, Math.max(w * f, h), h, h / 2); c.fill();
-    }
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 1;
-    this.roundRect(x, y, w, h, h / 2); c.stroke();
-  };
-
-  Renderer.prototype.ammoPill = function (cx, y, label) {
-    var c = this.ctx;
-    var font = 'bold 13px sans-serif';
-    var pw = this.measure(label, font) + 18, ph = 20;
-    c.fillStyle = 'rgba(20,30,45,0.55)';
-    this.roundRect(cx - pw / 2, y, pw, ph, ph / 2); c.fill();
-    c.fillStyle = '#ffffff'; c.font = font;
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(label, cx, y + ph / 2 + 1);
-    c.textBaseline = 'alphabetic';
   };
 
   Renderer.prototype.drawBalloon = function (b, lay, shootable, hinted) {
@@ -541,8 +552,12 @@
         c.drawImage(img, cx - size / 2, cy - size / 2, size, size);
         c.globalAlpha = 1;
         if (hinted) this.hintRing(cx, cy, size * 0.5, t);
-        this.hpBar(cx, cy - size / 2 - 16, size * 0.9, b.hp / b.maxHp, col);
-        this.ammoPill(cx, cy + size * 0.20, '剩 ' + b.hp + ' 箭');
+        // HP as a bare number badge (v2): same sticker badge as the
+        // bow ammo badge, top-right of the balloon, clear of its face.
+        // No HP bar, no words — the bar used to touch the balloon
+        // above, and that quirk is gone with this change.
+        var br = Math.max(11, Math.min(16, lay.cell * 0.24));
+        this.numBadge(cx + size * 0.38, cy - size * 0.38, br, col.main, b.hp);
       } else {
         var ssize = lay.cell * 0.92;
         if (shootable || hinted) this.balloonGlow(cx, cy, ssize * 0.5, col.main, hinted);
@@ -580,21 +595,24 @@
     c.lineWidth = 1;
     if (hinted) this.hintRing(cx, cy, rr, t);
     if (b.type === 'big') {
-      this.hpBar(cx, cy - rr - 16, rr * 2, b.hp / b.maxHp, col);
-      this.ammoPill(cx, cy + rr * 0.55, '剩 ' + b.hp + ' 箭');
+      var br2 = Math.max(11, Math.min(16, lay.cell * 0.24));
+      this.numBadge(cx + rr * 0.72, cy - rr * 0.72, br2, col.main, b.hp);
     }
   };
 
   // Drawn bow (the PNG sprite reads as a thin bent line at slot size,
   // so we draw a bolder one): thick white-outlined limb, visible arrow
-  // head, and up to 3 ammo pips instead of a cramped text label.
-  Renderer.prototype.drawBow = function (x, y, w, h, color, ammo) {
+  // head, and — when ammo is given — a round number badge at the
+  // top-right showing arrows left (5 at placement, 5->4->3->2->1 as
+  // it fires; never 0, the bow leaves instead). `badgePop` is the
+  // 0..0.12s pop timer from logic (null = no pop).
+  Renderer.prototype.drawBow = function (x, y, w, h, color, ammo, badgePop) {
     var c = this.ctx;
     var col = LevelData.COLORS[color] || LevelData.COLORS.red;
     var hasAmmo = ammo !== undefined && ammo !== null;
-    var S = Math.min(w, hasAmmo ? h * 0.72 : h) * 0.94;
+    var S = Math.min(w, h * 0.82) * 0.94;
     var cx = x + w / 2;
-    var cy = y + (hasAmmo ? h * 0.44 : h / 2);
+    var cy = y + h / 2;
     var bowX = cx - S * 0.12;
     var top = cy - S * 0.34, bot = cy + S * 0.34;
     var bulge = S * 0.32;
@@ -660,18 +678,19 @@
     c.lineTo(bowX - S * 0.02, cy + S * 0.10);
     c.closePath(); c.fill();
 
-    // Ammo pips.
-    if (hasAmmo) {
-      var n = Math.max(0, Math.round(ammo));
-      var pipGap = Math.min(10, w * 0.16);
-      var pipR = Math.min(3.4, w * 0.055);
-      var pipY = y + h - 8;
-      for (var i = 0; i < 3; i++) {
-        c.beginPath();
-        c.arc(cx + (i - 1) * pipGap, pipY, pipR, 0, Math.PI * 2);
-        c.fillStyle = i < n ? col.main : 'rgba(90,70,40,0.16)';
-        c.fill();
+    // Ammo number badge, top-right of the bow box. The badge is
+    // number-only — no words. It pops 1.25 -> 1.0 for ~0.12s after
+    // each shot (badgePop counts 0..0.12s), then sits at rest scale.
+    if (hasAmmo && ammo > 0) {
+      var n = Math.round(ammo);
+      var br = Math.max(11, Math.min(14, w * 0.17));
+      var scale = 1;
+      if (badgePop !== undefined && badgePop !== null) {
+        var pt = Math.max(0, Math.min(1, badgePop / 0.12));
+        var pe = 1 - Math.pow(1 - pt, 3); // easeOutCubic
+        scale = 1.25 - 0.25 * pe;
       }
+      this.numBadge(x + w - br * 0.55, y + br * 0.55, br, col.main, n, scale);
     }
     c.lineWidth = 1;
   };
@@ -689,53 +708,58 @@
     this.fillSky();
     var rects = [];
 
-    // Settings gear in a white circle.
-    c.fillStyle = 'rgba(30,80,130,0.16)';
-    c.beginPath(); c.arc(32, topY + 23, 20, 0, Math.PI * 2); c.fill();
+    // Settings gear in a white sticker circle (v2).
+    c.fillStyle = 'rgba(58,42,24,0.35)';
+    c.beginPath(); c.arc(32, topY + 25, 20, 0, Math.PI * 2); c.fill();
     c.fillStyle = WHITE;
     c.beginPath(); c.arc(32, topY + 21, 20, 0, Math.PI * 2); c.fill();
-    this.icon('gear', 32, topY + 21, 20, '#5b7b9a');
+    c.strokeStyle = INK; c.lineWidth = 3;
+    c.beginPath(); c.arc(32, topY + 21, 20, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1;
+    this.icon('gear', 32, topY + 21, 20, INK);
     rects.push({ id: 'settings', x: 10, y: topY - 2, w: 44, h: 44 });
 
     // Total stars pill, top-right (kept clear of the WeChat capsule).
     var total = LevelData.totalStars(progress && progress.stars);
     this.chip(W - this.rightSafe() - 90, topY + 4, 90, 34, '★ ' + total, 'rgba(255,255,255,0.95)', GOLD_DARK);
 
-    // Title with a thick white outline + candy gradient.
+    // Title: pink->orange gradient glyphs, thick cocoa outline, hard
+    // shadow. Drawn shadow -> stroke -> fill, with a round line join,
+    // so the outline never reads as a line through the text (the
+    // preview's quirk came from stroking over the fill).
     var titleY = topY + (H < 640 ? 92 : 112);
     var titleSize = Math.min(44, Math.round(W * 0.112));
     c.font = 'bold ' + titleSize + 'px sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.lineWidth = Math.max(4, titleSize * 0.17);
-    c.strokeStyle = 'rgba(255,255,255,0.95)';
+    c.lineJoin = 'round';
+    c.fillStyle = 'rgba(58,42,24,0.35)';
+    c.fillText('射箭消除', W / 2 + 3, titleY + 5);
+    c.lineWidth = Math.max(5, titleSize * 0.18);
+    c.strokeStyle = INK;
     c.strokeText('射箭消除', W / 2, titleY);
     c.fillStyle = vGrad(c, W / 2 - 120, titleY - 20, W / 2 + 120, titleY + 20, PINK, ORANGE);
     c.fillText('射箭消除', W / 2, titleY);
     c.lineWidth = 1;
+    c.lineJoin = 'miter';
     c.textBaseline = 'alphabetic';
 
     // Tagline on a soft translucent pill.
-    var tag = '撳色 · 放弓 · 箭自己射爆氣球';
+    var tag = '按颜色 · 放弓 · 箭自己射爆气球';
     var tagFont = 'bold 14px sans-serif';
     var tagW = this.measure(tag, tagFont) + 34;
-    this.chip(W / 2 - tagW / 2, titleY + 26, tagW, 28, tag, 'rgba(255,255,255,0.55)', '#3f6f96');
+    this.chip(W / 2 - tagW / 2, titleY + 26, tagW, 28, tag, 'rgba(255,255,255,0.92)', INK);
 
-    // Big glossy green PLAY.
+    // Big flat-green sticker PLAY (v2): hard shadow, cocoa outline.
     var playW = Math.min(W - 84, 288);
     var playX = (W - playW) / 2;
     var playY = titleY + 74;
     var playH = 66;
-    var playLabel = nextLevelId > 1 ? '繼續第 ' + nextLevelId + ' 關' : '開始遊戲';
-    c.fillStyle = 'rgba(30,70,20,0.22)';
+    var playLabel = nextLevelId > 1 ? '继续第 ' + nextLevelId + ' 关' : '开始游戏';
+    c.fillStyle = 'rgba(58,42,24,0.4)';
     this.roundRect(playX, playY + 5, playW, playH, playH / 2); c.fill();
-    c.fillStyle = vGrad(c, 0, playY, 0, playY + playH, GREEN_TOP, GREEN_BOTTOM);
+    c.fillStyle = GREEN_TOP;
     this.roundRect(playX, playY, playW, playH, playH / 2); c.fill();
-    c.save();
-    this.roundRect(playX + 3, playY + 3, playW - 6, playH * 0.48, playH / 2); c.clip();
-    c.fillStyle = 'rgba(255,255,255,0.30)';
-    c.fillRect(playX + 3, playY + 3, playW - 6, playH * 0.48);
-    c.restore();
-    c.strokeStyle = 'rgba(255,255,255,0.92)'; c.lineWidth = 2.5;
+    c.strokeStyle = INK; c.lineWidth = 3;
     this.roundRect(playX, playY, playW, playH, playH / 2); c.stroke(); c.lineWidth = 1;
     var labelFont = 'bold 23px sans-serif';
     var labelW = this.measure(playLabel, labelFont);
@@ -753,14 +777,14 @@
     var dockX = (W - dockW) / 2;
     var btnW = (dockW - gap * 2) / 3;
     var btnH = 54;
-    this.button(dockX, dockY, btnW, btnH, '選關',
+    this.button(dockX, dockY, btnW, btnH, '选关',
       { icon: 'grid', vertical: true, font: 11, iconColor: '#2f7bff' });
     rects.push({ id: 'select', x: dockX, y: dockY, w: btnW, h: btnH });
-    this.button(dockX + btnW + gap, dockY, btnW, btnH, '規則',
+    this.button(dockX + btnW + gap, dockY, btnW, btnH, '规则',
       { icon: 'rules', vertical: true, font: 11, iconColor: '#ef8a1e' });
     rects.push({ id: 'rules', x: dockX + btnW + gap, y: dockY, w: btnW, h: btnH });
     this.button(dockX + (btnW + gap) * 2, dockY, btnW, btnH,
-      soundOn ? '音效 開' : '音效 關',
+      soundOn ? '音效 开' : '音效 关',
       { icon: 'sound', iconExtra: soundOn ? 'on' : 'off', vertical: true, font: 11, iconColor: '#2fae52' });
     rects.push({ id: 'sound', x: dockX + (btnW + gap) * 2, y: dockY, w: btnW, h: btnH });
 
@@ -790,8 +814,8 @@
         self.smiley(x, y, s * 0.4, false);
       }
     });
-    c.fillStyle = 'rgba(60,100,130,0.7)'; c.font = '12px sans-serif'; c.textAlign = 'center';
-    c.fillText('休閒益智 · 廣告只係激勵影片，唔會中途彈出', W / 2, H - 22);
+    c.fillStyle = 'rgba(255,255,255,0.92)'; c.font = '12px sans-serif'; c.textAlign = 'center';
+    c.fillText('休闲益智 · 广告只是激励视频，不会中途弹出', W / 2, H - 22);
     return rects;
   };
 
@@ -807,10 +831,10 @@
     this.chip(W - 12 - 84, this.safeTop + 12, 84, 32, '★ ' + total, 'rgba(255,255,255,0.95)', GOLD_DARK);
     c.fillStyle = INK; c.font = 'bold 26px sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText('選關', W / 2, this.safeTop + 30);
+    c.fillText('选关', W / 2, this.safeTop + 30);
     c.textBaseline = 'alphabetic';
     c.fillStyle = MUTED; c.font = '13px sans-serif';
-    c.fillText('過上一關，先開下一關', W / 2, this.safeTop + 62);
+    c.fillText('过上一关，才开下一关', W / 2, this.safeTop + 62);
 
     var cols = 5, gap = 12, starH = 28, rowGap = 16;
     var stageW = Math.min(W, 560);
@@ -830,13 +854,11 @@
       var unlocked = lv.id <= (progress.unlockedLevel || 1);
       var stars = (progress.stars && progress.stars[lv.id]) || 0;
       var done = stars > 0;
-      c.fillStyle = 'rgba(60,90,120,0.14)';
+      c.fillStyle = 'rgba(58,42,24,0.3)';
       this.roundRect(x, y + 4, size, size, 18); c.fill();
-      c.fillStyle = unlocked
-        ? vGrad(c, 0, y, 0, y + size, '#ffffff', '#fff4dc')
-        : '#eef4fa';
+      c.fillStyle = unlocked ? PANEL : '#f2e9d8';
       this.roundRect(x, y, size, size, 18); c.fill();
-      c.strokeStyle = done ? '#f5a623' : (unlocked ? LINE : '#dbe8f3');
+      c.strokeStyle = done ? '#f5a623' : (unlocked ? INK : '#d8cbb2');
       c.lineWidth = done ? 3 : 2;
       this.roundRect(x, y, size, size, 18); c.stroke(); c.lineWidth = 1;
       if (unlocked) {
@@ -854,7 +876,7 @@
 
     var bw = 190, bx = (W - bw) / 2;
     var by = Math.min(y0 + gridH + 22, H - 72);
-    this.button(bx, by, bw, 50, '返回主頁', { icon: 'home', font: 15 });
+    this.button(bx, by, bw, 50, '返回主页', { icon: 'home', font: 15 });
     rects.push({ id: 'back', x: bx, y: by, w: bw, h: 50 });
     return rects;
   };
@@ -864,10 +886,10 @@
     var x0 = lay.innerX, x1 = lay.innerX + lay.innerW;
     var y = this.safeTop + 8;
     var lvFont = 'bold 15px sans-serif';
-    var lv = '第 ' + game.level.id + ' 關';
+    var lv = '第 ' + game.level.id + ' 关';
     var lvW = this.measure(lv, lvFont) + 30;
     this.chip(x0, y, lvW, 32, lv, 'rgba(255,255,255,0.96)', '#2f6b9a');
-    var sc = '分數 ' + game.score;
+    var sc = '分数 ' + game.score;
     var scW = this.measure(sc, lvFont) + 30;
     this.chip(x1 - scW, y, scW, 32, sc, 'rgba(255,246,214,0.98)', GOLD_DARK);
     // Remaining balloons (visible + reserve) in the middle, so the
@@ -889,24 +911,24 @@
     var x1 = lay.innerX + lay.innerW;
     this.clear();
     this.drawHUD(game, lay);
-    c.fillStyle = '#4f6f88'; c.font = '13px sans-serif'; c.textAlign = 'left';
+    c.fillStyle = INK; c.font = '13px sans-serif'; c.textAlign = 'left';
     c.fillText(game.msg, lay.innerX, this.safeTop + 64, lay.innerW);
 
-    // Sky board panel with depth.
+    // Deep teal board panel (v2): flat, 4px white border, thin white
+    // inner border, hard shadow. Balloons pop against the teal.
     var pad = 12;
-    c.fillStyle = 'rgba(40,90,140,0.16)';
+    c.fillStyle = 'rgba(58,42,24,0.35)';
     this.roundRect(lay.boardX - pad, lay.boardY - pad + 6,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.fill();
-    c.fillStyle = vGrad(c, 0, lay.boardY - pad, 0, lay.boardY + lay.boardH + pad,
-      '#ffffff', '#e9f7ff');
+    c.fillStyle = BOARD_TEAL;
     this.roundRect(lay.boardX - pad, lay.boardY - pad,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.fill();
-    c.strokeStyle = '#ffffff'; c.lineWidth = 3;
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 4;
     this.roundRect(lay.boardX - pad, lay.boardY - pad,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.stroke();
-    c.strokeStyle = 'rgba(120,180,230,0.25)'; c.lineWidth = 1.5;
-    this.roundRect(lay.boardX - pad + 5, lay.boardY - pad + 5,
-      lay.boardW + pad * 2 - 10, lay.boardH + pad * 2 - 10, 25); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 1.5;
+    this.roundRect(lay.boardX - pad + 6, lay.boardY - pad + 6,
+      lay.boardW + pad * 2 - 12, lay.boardH + pad * 2 - 12, 24); c.stroke();
     c.lineWidth = 1;
 
     // Balloons, clipped to the board panel (plus a little above it,
@@ -986,7 +1008,7 @@
 
     // ---- slots ----
     c.fillStyle = INK; c.font = 'bold 13px sans-serif'; c.textAlign = 'left';
-    c.fillText('放弓嘅格', lay.innerX, lay.slotsY - 9);
+    c.fillText('放弓的格', lay.innerX, lay.slotsY - 9);
     var qLabel = '箭袋 ' + Logic.bowsLeft(game);
     var qFont = 'bold 12px sans-serif';
     var qW = this.measure(qLabel, qFont) + 22;
@@ -1010,30 +1032,31 @@
     game.slots.forEach(function (bow, i) {
       var x = lay.innerX + i * lay.slotW, y = lay.slotsY;
       var w = lay.slotW - 6, h = lay.slotH;
-      c.fillStyle = 'rgba(40,90,140,0.12)';
+      c.fillStyle = 'rgba(58,42,24,0.3)';
       self.roundRect(x, y + 3, w, h, 13); c.fill();
       if (bow) {
+        // Occupied: white sticker card, 5px colour top-bar, cocoa outline.
         var bc = LevelData.COLORS[bow.color];
-        c.fillStyle = vGrad(c, 0, y, 0, y + h, '#ffffff', '#fff8ec');
+        c.fillStyle = PANEL;
         self.roundRect(x, y, w, h, 13); c.fill();
         c.fillStyle = bc.main;
-        self.roundRect(x + 10, y + 3, w - 20, 4, 2); c.fill();
-        c.strokeStyle = rgba(bc.dark, 0.55); c.lineWidth = 2;
+        self.roundRect(x + 10, y + 3, w - 20, 5, 2); c.fill();
+        c.strokeStyle = INK; c.lineWidth = 3;
         self.roundRect(x, y, w, h, 13); c.stroke(); c.lineWidth = 1;
         var bw = Math.min(w - 10, 100);
-        self.drawBow(x + (w - bw) / 2, y + 7, bw, h - 12, bow.color, bow.ammo);
+        self.drawBow(x + (w - bw) / 2, y + 7, bw, h - 12, bow.color, bow.ammo, bow.badgePop);
       } else {
-        // Empty slot. No selection highlight any more: tapping a
-        // colour in the picker places the bow straight away (2026-12-07).
-        c.fillStyle = 'rgba(255,255,255,0.55)';
+        // Empty slot (v2): pale sticker with a big muted ＋ — it
+        // reads as "put a bow here", not as a missing asset. The old
+        // dashed border + 空格 text is gone.
+        c.fillStyle = EMPTY_SLOT;
         self.roundRect(x, y, w, h, 13); c.fill();
-        if (c.setLineDash) c.setLineDash([6, 5]);
-        c.strokeStyle = 'rgba(140,160,180,0.5)'; c.lineWidth = 1.5;
-        self.roundRect(x, y, w, h, 13); c.stroke();
-        if (c.setLineDash) c.setLineDash([]);
-        c.lineWidth = 1;
-        c.fillStyle = '#9aa8b6'; c.font = '12px sans-serif'; c.textAlign = 'center';
-        c.fillText('空格', x + w / 2, y + h / 2 + 5);
+        c.strokeStyle = MUTED; c.lineWidth = 2;
+        self.roundRect(x, y, w, h, 13); c.stroke(); c.lineWidth = 1;
+        c.fillStyle = MUTED; c.font = 'bold 30px sans-serif'; c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('＋', x + w / 2, y + h / 2 + 1);
+        c.textBaseline = 'alphabetic';
       }
       slotRects.push({ id: 'slot:' + i, x: x, y: y, w: w, h: h });
     });
@@ -1042,8 +1065,8 @@
     // One tap places the bow straight into the first empty slot
     // (2026-12-07): no selected state, no checkmark any more.
     c.fillStyle = INK; c.font = 'bold 13px sans-serif'; c.textAlign = 'left';
-    c.fillText('撳一下，直接放上格', lay.innerX, lay.pickY - 9);
-    var ofLabel = '場上 ' + Logic.deployedBows(game);
+    c.fillText('按一下，直接放上格', lay.innerX, lay.pickY - 9);
+    var ofLabel = '场上 ' + Logic.deployedBows(game);
     var ofW = this.measure(ofLabel, qFont) + 22;
     this.chip(x1 - ofW, lay.pickY - 26, ofW, 22, ofLabel, 'rgba(255,255,255,0.92)', '#2f6b9a');
     var pickRects = [];
@@ -1053,13 +1076,12 @@
       var w = lay.pickW - 6, h = lay.pickH;
       var empty = (game.inventory[col] || 0) <= 0;
       var cc = LevelData.COLORS[col];
-      c.fillStyle = 'rgba(40,90,140,0.12)';
+      c.fillStyle = 'rgba(58,42,24,0.3)';
       self.roundRect(x, y + 3, w, h, 14); c.fill();
-      c.fillStyle = empty ? '#f2f5f8'
-        : vGrad(c, 0, y, 0, y + h, '#ffffff', rgba(cc.main, 0.10));
+      c.fillStyle = empty ? '#f2e9d8' : PANEL;
       self.roundRect(x, y, w, h, 14); c.fill();
-      c.strokeStyle = empty ? '#d6dee6' : rgba(cc.main, 0.45);
-      c.lineWidth = 2;
+      c.strokeStyle = empty ? '#d8cbb2' : cc.main;
+      c.lineWidth = 3;
       self.roundRect(x, y, w, h, 14); c.stroke(); c.lineWidth = 1;
       if (!empty) {
         var bw2 = Math.min(w - 12, 110);
@@ -1081,8 +1103,8 @@
     // ---- bottom dock ----
     var barRects = [];
     var labels = [
-      { id: 'home', label: '主頁', icon: 'home', color: '#2f7bff' },
-      { id: 'restart', label: '重開', icon: 'restart', color: '#ef8a1e' },
+      { id: 'home', label: '主页', icon: 'home', color: '#2f7bff' },
+      { id: 'restart', label: '重开', icon: 'restart', color: '#ef8a1e' },
       { id: 'hint', label: '提示', icon: 'hint', color: '#e0a300' },
       { id: 'addbow', label: '+ 弓', icon: 'plus', color: '#2fae52' },
     ];
@@ -1131,20 +1153,17 @@
       c.globalAlpha = 1;
     }
 
-    // Panel with a soft drop shadow + cream gradient.
-    c.save();
-    c.shadowColor = 'rgba(0,0,0,0.35)';
-    c.shadowBlur = 26; c.shadowOffsetY = 10;
-    c.fillStyle = vGrad(c, 0, py, 0, py + panelH, '#fffdf8', '#fff4df');
+    // Panel (v2): flat warm white, hard offset shadow, cocoa outline.
+    c.fillStyle = 'rgba(58,42,24,0.4)';
+    this.roundRect(px, py + 6, panelW, panelH, 26); c.fill();
+    c.fillStyle = PANEL;
     this.roundRect(px, py, panelW, panelH, 26); c.fill();
-    c.restore();
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 3;
+    c.strokeStyle = INK; c.lineWidth = 3;
     this.roundRect(px, py, panelW, panelH, 26); c.stroke();
-    c.strokeStyle = LINE; c.lineWidth = 1;
-    this.roundRect(px, py, panelW, panelH, 26); c.stroke();
+    c.lineWidth = 1;
 
-    // Candy accent bar under the top edge.
-    c.fillStyle = vGrad(c, px + 20, 0, px + panelW - 20, 0, PINK, ORANGE);
+    // Flat pink accent bar under the top edge.
+    c.fillStyle = PINK;
     this.roundRect(px + 22, py + 16, panelW - 44, 6, 3); c.fill();
 
     c.fillStyle = INK; c.font = 'bold 25px sans-serif';

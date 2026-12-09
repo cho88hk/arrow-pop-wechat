@@ -25,7 +25,7 @@
   };
 
   var SLOTS = 4;          // deployment slots (user: 4 格, 2026-12-07; was 5)
-  var BOW_AMMO = 3;       // arrows per bow
+  var BOW_AMMO = 5;       // arrows per bow (2026-12-09: was 3, now 5, shown as a number badge)
   var FIRE_INTERVAL_MS = 650; // a placed bow fires every 0.65s
   var ARROW_FLIGHT_MS = 200;  // arrow flight animation, ~0.2s
   var SMALL_SCORE = 10;   // per hit, small or big
@@ -50,8 +50,8 @@
     { id: 6,  cols: 6, rows: 5, colors: ['red', 'blue', 'green', 'yellow', 'purple'], bigHp: 10, reserve: 28 },
     { id: 7,  cols: 6, rows: 5, colors: ['red', 'blue', 'green', 'yellow', 'purple'], bigHp: 12, reserve: 32 },
     { id: 8,  cols: 6, rows: 5, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 15, reserve: 36 },
-    { id: 9,  cols: 6, rows: 6, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 40 },
-    { id: 10, cols: 6, rows: 6, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 48 },
+    { id: 9,  cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 40 },
+    { id: 10, cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 48 },
   ];
 
   function levelById(id) {
