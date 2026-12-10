@@ -2,8 +2,9 @@
 // Plain JavaScript, no engine, no wx dependency. Node-requireable.
 // Mirrors the pattern of arrows-wechat-native/js/levelData.js.
 //
-// Colours ramp up across the 10 levels; big balloons (2x2, multi-HP)
-// appear from level 4. Board generation lives in js/logic.js; this
+// Colours ramp up across the 30 levels (2 -> 6 by L8, 6 from L9 on);
+// big balloons (2x2, multi-HP) appear from level 4, up to 60 HP at
+// L30 (the final Boss). Board generation lives in js/logic.js; this
 // file only holds the data and the formulas the game and the tests
 // share, so a formula change cannot drift between game and tests.
 
@@ -32,15 +33,19 @@
   var BIG_POP_BONUS = 40; // extra on the killing hit, so a big pop is +50 total
   var FALL_SECONDS = 0.25; // refill fall animation: balloons slide down one cell
 
-  // 10 levels. cols/rows = board grid. colours = the colours used
-  // that level (ramp 2 -> 3 -> 3 -> 4 -> 4 -> 5 -> 5 -> 6 -> 6 -> 6).
+  // 30 levels (2026-12-10: L11-L30 added). cols/rows = board grid.
+  // colours ramp 2 -> 6 by L8 and stay at 6 colours from L9 on;
+  // boards grow 6x7 -> 6x8 -> 7x7 -> 7x8 -> 7x9, capped at 7 cols /
+  // 9 rows (a 320px screen already gives ~19px cells at 7x9).
   // bigHp = 0 means no big balloon; otherwise one big balloon
-  // occupying 2x2 cells with that many HP (L9-L10 = 20, the Boss).
+  // occupying 2x2 cells with that many HP (L9-L10 = 20; L30 = 60,
+  // the final Boss). 30 levels x 3 stars = 90 stars max.
   // reserve = extra SMALL balloons (1 hit each) held off-screen per
   // level, dealt into per-column queues at level start (2026-12-06
   // refill: the board stays full until a column's reserve runs out;
   // when a bottom balloon pops, the ones above slide down and a
-  // reserve balloon drops in from above the board).
+  // reserve balloon drops in from above the board). Reserve grows
+  // to 128 at L30.
   var LEVELS = [
     { id: 1,  cols: 4, rows: 3, colors: ['red', 'blue'], bigHp: 0,  reserve: 12 },
     { id: 2,  cols: 5, rows: 3, colors: ['red', 'blue', 'green'], bigHp: 0,  reserve: 15 },
@@ -52,6 +57,26 @@
     { id: 8,  cols: 6, rows: 5, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 15, reserve: 36 },
     { id: 9,  cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 40 },
     { id: 10, cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 20, reserve: 48 },
+    { id: 11, cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 22, reserve: 52 },
+    { id: 12, cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 24, reserve: 56 },
+    { id: 13, cols: 6, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 26, reserve: 60 },
+    { id: 14, cols: 6, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 28, reserve: 64 },
+    { id: 15, cols: 6, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 30, reserve: 68 },
+    { id: 16, cols: 6, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 32, reserve: 72 },
+    { id: 17, cols: 7, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 32, reserve: 76 },
+    { id: 18, cols: 7, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 34, reserve: 80 },
+    { id: 19, cols: 7, rows: 7, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 36, reserve: 84 },
+    { id: 20, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 38, reserve: 88 },
+    { id: 21, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 40, reserve: 92 },
+    { id: 22, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 42, reserve: 96 },
+    { id: 23, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 44, reserve: 100 },
+    { id: 24, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 46, reserve: 104 },
+    { id: 25, cols: 7, rows: 8, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 48, reserve: 108 },
+    { id: 26, cols: 7, rows: 9, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 50, reserve: 112 },
+    { id: 27, cols: 7, rows: 9, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 52, reserve: 116 },
+    { id: 28, cols: 7, rows: 9, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 54, reserve: 120 },
+    { id: 29, cols: 7, rows: 9, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 56, reserve: 124 },
+    { id: 30, cols: 7, rows: 9, colors: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'], bigHp: 60, reserve: 128 },
   ];
 
   function levelById(id) {

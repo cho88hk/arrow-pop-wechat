@@ -336,7 +336,11 @@
       (boardBottom - boardTop) / level.rows,
       96
     );
-    if (cell < 24) cell = 24;
+    // Floor 18px, not 24: a 7x9 board on a 320px-wide screen only
+    // has ~19px per cell vertically (2026-12-10, L11-L30); clamping
+    // to 24 would push the board over the slots row. Balloons are
+    // not tap targets (slots/picker are), so small cells stay readable.
+    if (cell < 18) cell = 18;
     var boardW = cell * level.cols;
     var boardH = cell * level.rows;
     var freeH = Math.max(0, boardBottom - boardTop - boardH);
@@ -940,13 +944,18 @@
     c.fillStyle = MUTED; c.font = '13px sans-serif';
     c.fillText('过上一关，才开下一关', W / 2, this.safeTop + 62);
 
-    var cols = 5, gap = 12, starH = 28, rowGap = 16;
+    // 30 levels, 5 cols x 6 rows (2026-12-10): tile size adapts to
+    // BOTH the width and the safeTop+100 .. H-100 band, so the grid
+    // fits on short screens too — 62px at 390x844, 32px at 320x568.
+    var cols = 5, gap = 12, starH = 16, rowGap = 6;
     var stageW = Math.min(W, 560);
-    var size = Math.min(72, Math.floor((stageW - 32 - (cols - 1) * gap) / cols));
     var rows = Math.ceil(LevelData.LEVELS.length / cols);
+    var top = this.safeTop + 100, bottom = H - 100;
+    var size = Math.min(72,
+      Math.floor((stageW - 32 - (cols - 1) * gap) / cols),
+      Math.floor((bottom - top - rows * starH - (rows - 1) * rowGap) / rows));
     var gridW = cols * size + (cols - 1) * gap;
     var gridH = rows * (size + starH) + (rows - 1) * rowGap;
-    var top = this.safeTop + 100, bottom = H - 100;
     var y0 = top + Math.max(0, (bottom - top - gridH) / 2);
     var x0 = (W - gridW) / 2;
 
@@ -974,7 +983,7 @@
       } else {
         this.drawLock(x + size / 2, y + size / 2, size * 0.55);
       }
-      this.drawStarsRow(x + size / 2, y + size + 15, 6.5, stars);
+      this.drawStarsRow(x + size / 2, y + size + starH / 2, 5, stars);
       if (unlocked) rects.push({ id: 'level:' + lv.id, x: x, y: y, w: size, h: size });
     }
 

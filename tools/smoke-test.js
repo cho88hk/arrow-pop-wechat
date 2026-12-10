@@ -76,13 +76,18 @@ async function autoPlay(levelId) {
 
 (async () => {
   // 1. Every level: board covers every cell exactly once, colours ramp.
-  const expectedColors = [2, 3, 3, 4, 4, 5, 5, 6, 6, 6];
+  const expectedColors = [2, 3, 3, 4, 4, 5, 5, 6, 6, 6,
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6];
+  const expectedRows = [3, 3, 4, 4, 4, 5, 5, 5, 7, 7,
+    7, 7, 7, 8, 8, 8, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9];
+  const expectedReserves = [12, 15, 18, 20, 24, 28, 32, 36, 40, 48,
+    52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128];
   LevelData.LEVELS.forEach((level, i) => {
     const game = Logic.createGame(level, { rng: Logic.mulberry32(42) });
     check(level.colors.length === expectedColors[i],
       'L' + level.id + ': ' + level.colors.length + ' colours, expected ' + expectedColors[i]);
-    check(level.rows === [3, 3, 4, 4, 4, 5, 5, 5, 7, 7][i],
-      'L' + level.id + ': ' + level.rows + ' rows, expected ' + [3, 3, 4, 4, 4, 5, 5, 5, 7, 7][i] + ' (L9/L10 are 7 rows since 2026-12-09)');
+    check(level.rows === expectedRows[i],
+      'L' + level.id + ': ' + level.rows + ' rows, expected ' + expectedRows[i] + ' (L9/L10 are 7 rows since 2026-12-09; L11-L30 grow to 9 rows)');
     check(boardCells(game) === level.cols * level.rows,
       'L' + level.id + ': board covers all ' + (level.cols * level.rows) + ' cells');
     const bigs = game.board.filter((b) => b.type === 'big');
@@ -111,7 +116,7 @@ async function autoPlay(levelId) {
       'L' + level.id + ': game inventory matches the formula');
     // Reserve queues: total equals the level's reserve count, dealt
     // across the columns, colours only from the level's colours.
-    const expectedReserve = [12, 15, 18, 20, 24, 28, 32, 36, 40, 48][i];
+    const expectedReserve = expectedReserves[i];
     check(Logic.reserveLeft(game) === expectedReserve,
       'L' + level.id + ': reserve ' + Logic.reserveLeft(game) + ', expected ' + expectedReserve);
     // A big balloon is 1 balloon on 4 cells, so the visible count is
@@ -314,7 +319,7 @@ async function autoPlay(levelId) {
 
   // 7. Auto-play every level to a win (seeded boards, refill on).
   // The reserves must drain exactly to zero on a win.
-  for (let id = 1; id <= 10; id++) {
+  for (let id = 1; id <= 30; id++) {
     const { game, steps } = await autoPlay(id);
     check(game.status === 'win',
       'L' + id + ': auto-play should win, got ' + game.status + ' after ' + steps + ' steps');
@@ -857,6 +862,70 @@ async function autoPlay(levelId) {
     }
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill, ammo-5 badge, 7-row boards, cupid pastel');
+  // 12. Thirty levels (2026-12-10): level select fits at 320x568
+  // and 390x844 with 5 cols x 6 rows, and total stars max is 90.
+  {
+    check(LevelData.LEVELS.length === 30,
+      'should be 30 levels (got ' + LevelData.LEVELS.length + ')');
+    const allStars = {};
+    LevelData.LEVELS.forEach((lv) => { allStars[lv.id] = 3; });
+    check(LevelData.totalStars(allStars) === 90,
+      'total stars max should be 90 (got ' + LevelData.totalStars(allStars) + ')');
+    const { Renderer } = require('../js/renderer.js');
+    const grad = { addColorStop() {} };
+    function fakeCtx12() {
+      const ctx = {
+        fillStyle: '', strokeStyle: '', lineWidth: 1, font: '',
+        textAlign: '', textBaseline: '', globalAlpha: 1,
+        lineCap: '', lineJoin: '', shadowColor: '', shadowBlur: 0,
+      };
+      const noop = () => {};
+      ['fillRect', 'beginPath', 'arc', 'arcTo', 'moveTo', 'lineTo',
+       'closePath', 'fill', 'stroke', 'clip', 'save', 'restore',
+       'translate', 'rotate', 'scale', 'setLineDash', 'strokeText',
+       'rect', 'quadraticCurveTo', 'bezierCurveTo', 'fillText'
+      ].forEach((m) => { ctx[m] = noop; });
+      ctx.measureText = (t) => ({ width: String(t).length * 8 });
+      ctx.createLinearGradient = () => grad;
+      ctx.createRadialGradient = () => grad;
+      return ctx;
+    }
+    [[390, 844], [320, 568]].forEach(([W, H]) => {
+      const renderer = new Renderer(fakeCtx12(), W, H);
+      renderer.safeTop = 50;
+      renderer.safeBottom = H;
+      const rects = renderer.drawLevelSelect({ unlockedLevel: 30, stars: allStars });
+      const tiles = rects.filter((r) => r.id.indexOf('level:') === 0);
+      const tag = W + 'x' + H + ' level select';
+      check(tiles.length === 30,
+        tag + ': should return 30 level tiles (got ' + tiles.length + ')');
+      let tileSize = 0;
+      tiles.forEach((t) => {
+        tileSize = t.w;
+        check(t.x >= 0 && t.x + t.w <= W,
+          tag + ': tile ' + t.id + ' fits horizontally');
+        check(t.y >= 50 + 100 && t.y + t.h <= H - 100,
+          tag + ': tile ' + t.id + ' fits in the safeTop+100 .. H-100 band (y ' + t.y + '..' + (t.y + t.h) + ')');
+        check(t.w >= 28,
+          tag + ': tile ' + t.id + ' stays tappable (' + t.w + 'px)');
+      });
+      for (let i = 0; i < tiles.length; i++) {
+        for (let j = i + 1; j < tiles.length; j++) {
+          const a = tiles[i], b = tiles[j];
+          check(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y,
+            tag + ': tiles ' + a.id + ' and ' + b.id + ' must not overlap');
+        }
+      }
+      const gridBottom = Math.max.apply(null, tiles.map((t) => t.y + t.h));
+      const backBtn = rects.filter((r) => r.id === 'back' && r.w === 190)[0];
+      check(!!backBtn && backBtn.y >= gridBottom + 8,
+        tag + ': back button should sit below the grid (grid ends ' + gridBottom +
+        ', button at ' + (backBtn && backBtn.y) + ')');
+      console.log(tag + ': tile ' + tileSize + 'px, grid ends ' + gridBottom +
+        ', back button at ' + (backBtn && backBtn.y));
+    });
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-30, refill, ammo-5 badge, 7-row boards, cupid pastel, 30 levels');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();
