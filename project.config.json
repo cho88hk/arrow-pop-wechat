@@ -1,5 +1,5 @@
 {
-  "appid": "wxc4f48ce873e95f35",
+  "appid": "wx4ea4ab9848ae1365",
   "compileType": "game",
   "condition": {},
   "description": "arrow-pop-wechat — native WeChat mini-game, no engine. Import this folder in WeChat DevTools. Fill in appid after registering the mini-program (a NEW account, separate from 巨箭了又箭).",
