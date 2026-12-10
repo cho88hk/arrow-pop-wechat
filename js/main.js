@@ -77,11 +77,12 @@
   if (typeof progress.unlockedLevel !== 'number') progress.unlockedLevel = 1;
   var clearedCount = 0;
 
-  var screen = 'home'; // 'home' | 'settings' | 'select' | 'rules' | 'leaderboard' | 'play' | 'cleared' | 'failed'
+  var screen = 'home'; // 'home' | 'settings' | 'select' | 'rules' | 'leaderboard' | 'clearedBoard' | 'play' | 'cleared' | 'failed'
   var game = null;      // Logic game state, or null outside play
   var currentLevelId = 1;
   var leaderboardBoard = null; // built when the leaderboard opens
   var lastStars = 0;
+  var lastIsNewBest = false; // this clear beat the stored best for the level
   var stuckDismissed = false;
   var prevGameStatus = 'play';
   // When no rewarded-video ad unit is configured, each reward is free
@@ -114,11 +115,12 @@
   }
 
   function startLevel(levelId) {
-    var level = LevelData.levelById(levelId);
+    var level = LevelData.levelById(currentLevelId);
     if (!level) return;
     currentLevelId = levelId;
     game = Logic.createGame(level);
     lastStars = 0;
+    lastIsNewBest = false;
     stuckDismissed = false;
     prevGameStatus = 'play';
     freeRewards = { hint: false, bow: false, slot: false };
@@ -161,12 +163,20 @@
       progress.unlockedLevel = LevelData.LEVELS.length;
     }
     progress.stars[currentLevelId] = Math.max(progress.stars[currentLevelId] || 0, stars);
+    // New best? Compare BEFORE recording — first clear always counts.
+    lastIsNewBest = Leaderboard.isNewBest(progress.scores, currentLevelId, game.score);
     // Best score per level: replaying worse never lowers it. The
     // leaderboard's 總分 is the sum of these bests.
     Leaderboard.recordScore(progress.scores, currentLevelId, game.score);
     WX.saveProgress(progress);
     clearedCount += 1;
-    screen = 'cleared';
+    // Two-screen win flow (2026-12-10): the leaderboard comes FIRST
+    // on EVERY level clear, built AFTER recordScore so the rank
+    // already reflects the level just cleared; tapping anywhere on
+    // it advances to the data screen ('cleared').
+    leaderboardBoard = Leaderboard.buildBoard(
+      Leaderboard.totalScore(progress.scores), new Date());
+    screen = 'clearedBoard';
     WX.playClear();
     if (clearedCount % 3 === 0) WX.showInterstitial(); // every 3rd cleared level
   }
@@ -287,6 +297,14 @@
       // The whole board is a dead end: any tap (back chip or
       // anywhere else — the footer says 點擊返回) goes home.
       showHome();
+      return;
+    }
+    if (screen === 'clearedBoard') {
+      // Post-win leaderboard: ANY tap (繼續 footer, back chip, or
+      // anywhere else) advances to the data screen — never home,
+      // so the data screen is always reached after a win.
+      screen = 'cleared';
+      WX.playTap();
       return;
     }
     if (screen === 'rules') {
@@ -491,6 +509,14 @@
           leaderboardBoard.resetAt - Date.now());
         leaderboardRects = renderer.drawLeaderboard(leaderboardBoard);
       }
+    } else if (screen === 'clearedBoard') {
+      if (leaderboardBoard) {
+        // Post-win board: same draw, continue-mode footer (點擊繼續);
+        // any tap advances to the data screen (see handleTap).
+        leaderboardBoard.countdown = Leaderboard.formatCountdown(
+          leaderboardBoard.resetAt - Date.now());
+        leaderboardRects = renderer.drawLeaderboard(leaderboardBoard, { continueMode: true });
+      }
     } else if (screen === 'rules') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
       overlayRects = renderer.drawOverlay('规则', [
@@ -518,15 +544,23 @@
       addSlotRect = drawn.addSlotRect || null;
       if (screen === 'cleared') {
         var nextId = currentLevelId + 1;
-        overlayRects = renderer.drawOverlay(
-          '过关！',
-          ['分数 ' + game.score, '第 ' + currentLevelId + ' 关完成'],
-          [
+        var level = LevelData.levelById(currentLevelId);
+        overlayRects = renderer.drawWinOverlay({
+          levelId: currentLevelId,
+          score: game.score,
+          stars: lastStars,
+          bowsLeft: inventoryLeft(game),
+          popped: game.popped || 0,
+          isNewBest: lastIsNewBest,
+          wasStuck: game.stuckEver,
+          percentile: Leaderboard.winPercentile(level, game.score),
+          cheer: Leaderboard.encouragement(lastStars, lastIsNewBest, game.stuckEver, currentLevelId),
+          buttons: [
             { id: 'next', label: nextId <= LevelData.LEVELS.length ? '下一关' : '完成' },
             { id: 'share', label: '分享' },
             { id: 'select', label: '选关' },
           ],
-          { stars: lastStars });
+        });
       } else if (screen === 'failed') {
         overlayRects = renderer.drawOverlay(
           '弓用完了',

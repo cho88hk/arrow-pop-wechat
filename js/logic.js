@@ -76,6 +76,7 @@
       inventory: {},
       slots: [],
       score: 0,
+      popped: 0, // hearts actually popped (small pops + big kill)
       status: 'play', // 'play' | 'win' | 'fail' | 'stuck'
       selected: null, // colour id currently picked from the picker
       stuckEver: false,
@@ -566,6 +567,7 @@
           if (t.hp <= 0) {
             t.alive = false;
             game.score += LevelData.BIG_POP_BONUS;
+            game.popped += 1;
             hits.push({ color: p.color, big: true, popped: true });
             // The big balloon's 4 cells empty: settle both columns
             // so the small balloons above slide down and reserves
@@ -579,6 +581,7 @@
           t.alive = false;
           game.pops.push({ x: t.x, y: t.y, w: 1, h: 1, t: 0, color: t.color, label: '+10' });
           game.bursts.push({ x: p.tx, y: p.ty, t: 0, color: p.color, big: false });
+          game.popped += 1;
           hits.push({ color: p.color, big: false, popped: true });
           // Bottom balloon gone: the ones above slide down and a
           // reserve balloon drops in from above the board.

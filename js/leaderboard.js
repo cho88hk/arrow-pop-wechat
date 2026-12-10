@@ -158,6 +158,86 @@
     });
   }
 
+  // ---- win screen (2026-12-10): fake percentile + encouragement ----
+  // The win screen shows the just-played level's data plus emotional
+  // support. Both helpers are pure + deterministic so the smoke test
+  // can pin them. Like the leaderboard itself, the percentile is a
+  // COMPUTED fake number, not a measurement of real players: it maps
+  // the player's score onto 80.0-99.5% with a per-level jitter, so
+  // every level shows a different % and a better score on the same
+  // level always shows a higher %.
+  //
+  // maxScore(level) = (cols*rows + reserve + bigHp) * 10 + 40.
+  // (Deliberately over-counts the big balloon's 4 cells, so even a
+  // perfect run scores a ratio just under 1 and the percentile
+  // never hits 100.)
+  function maxScoreForLevel(level) {
+    if (!level) return 0;
+    return (level.cols * level.rows + (level.reserve || 0) +
+      (level.bigHp || 0)) * 10 + 40;
+  }
+
+  // One-decimal percentile in [80.0, 99.5]. jitter is seeded by
+  // levelId only, so the same level + same score always gives the
+  // same % (monotonic in score), while different levels differ.
+  function winPercentile(level, score) {
+    var max = maxScoreForLevel(level);
+    if (!level || max <= 0) return 80.0;
+    var ratio = Math.max(0, Math.min(1, (score || 0) / max));
+    var jrng = mulberry32(hashString('pct|' + level.id));
+    var jitter = (jrng() * 2 - 1) * 1.5;
+    var pct = 80 + ratio * 19.5 + jitter;
+    if (pct < 80) pct = 80;
+    if (pct > 99.5) pct = 99.5;
+    return Math.round(pct * 10) / 10;
+  }
+
+  // True when this score beats the stored best for the level
+  // (first clear counts: no stored best means 0).
+  function isNewBest(scores, levelId, score) {
+    if (!scores || typeof scores !== 'object') return (score || 0) > 0;
+    return (score || 0) > (scores[levelId] || 0);
+  }
+
+  // Encouragement lines (all Simplified Chinese). Tiers are picked
+  // from what actually happened — stars, new best, stuck recovery —
+  // and the variant is picked deterministically by (tier, levelId),
+  // so the line varies across levels. 1 star always means the
+  // player was stuck (see starsForLevel), so the stuck lines are
+  // only used when they are true.
+  var CHEER = {
+    best: [ // 3 stars + new best
+      '新纪录！你就是丘比特本人！',
+      '满星破纪录，这关被你征服了！',
+      '3 星加新纪录，你是全场最佳！',
+    ],
+    perfect: [ // 3 stars
+      '3 星通关，干净利落！',
+      '一颗星都没丢，太漂亮了！',
+      '满星过关，箭箭命中！',
+    ],
+    good: [ // 2 stars
+      '过关了！留一把弓就是 3 星。',
+      '稳稳通关，再冲一次满星吧！',
+      '通关成功，3 星就在眼前！',
+    ],
+    stuck: [ // 1 star (was stuck, recovered and won)
+      '卡住了也能过关，你真厉害！',
+      '卡住不可怕，过关的你最棒！',
+      '卡住了也通关了，慢慢来也没关系！',
+    ],
+  };
+
+  function encouragement(stars, isNewBestFlag, wasStuck, levelId) {
+    var tier = 'good';
+    if (stars >= 3 && isNewBestFlag) tier = 'best';
+    else if (stars >= 3) tier = 'perfect';
+    else if (stars <= 1 || wasStuck) tier = 'stuck';
+    var lines = CHEER[tier];
+    var rng = mulberry32(hashString('cheer|' + tier + '|' + levelId));
+    return lines[Math.floor(rng() * lines.length)];
+  }
+
   // Build the week's board for a player total. Deterministic for a
   // given (playerTotal, date): same week + same day -> same board.
   // Returns { entries (15, sorted desc, each {rank, name,
@@ -229,6 +309,10 @@
     weekInfo: weekInfo,
     dayOfYear: dayOfYear,
     computeMaxTotal: computeMaxTotal,
+    maxScoreForLevel: maxScoreForLevel,
+    winPercentile: winPercentile,
+    isNewBest: isNewBest,
+    encouragement: encouragement,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

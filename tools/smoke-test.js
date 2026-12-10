@@ -1162,6 +1162,234 @@ async function autoPlay(levelId) {
     }
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-30, refill, ammo-5 badge, 7-row boards, cupid pastel, 30 levels, leaderboard');
+  // 14. Win screen (2026-12-10): fake percentile + encouragement +
+  // two-screen flow (leaderboard first, then the data screen).
+  // Percentile is a COMPUTED fake number (see leaderboard.js), not
+  // a measurement of real players.
+  {
+    const LB = require('../js/leaderboard.js');
+    const Lv = (id) => LevelData.levelById(id);
+
+    // 14a. Percentile: range, one decimal, monotonic, different
+    // across levels.
+    check(LB.maxScoreForLevel(Lv(1)) === 280,
+      'L1 maxScore should be (12+12+0)*10+40 = 280 (got ' + LB.maxScoreForLevel(Lv(1)) + ')');
+    check(LB.maxScoreForLevel(Lv(10)) === 1140,
+      'L10 maxScore should be (42+48+20)*10+40 = 1140 (got ' + LB.maxScoreForLevel(Lv(10)) + ')');
+    check(LB.maxScoreForLevel(Lv(30)) === 2550,
+      'L30 maxScore should be (63+128+60)*10+40 = 2550 (got ' + LB.maxScoreForLevel(Lv(30)) + ')');
+    {
+      const seen = new Set();
+      for (let id = 1; id <= 30; id++) {
+        [0.3, 0.85, 1.0].forEach((ratio) => {
+          const score = Math.round(LB.maxScoreForLevel(Lv(id)) * ratio);
+          const pct = LB.winPercentile(Lv(id), score);
+          check(pct >= 80.0 && pct <= 99.5,
+            'L' + id + ' ratio ' + ratio + ': pct should be in [80, 99.5] (got ' + pct + ')');
+          check(/^\d{2}\.\d$/.test(pct.toFixed(1)),
+            'L' + id + ' ratio ' + ratio + ': pct should format to one decimal (got ' + pct.toFixed(1) + ')');
+          if (ratio === 0.85) seen.add(pct);
+        });
+        const p50 = LB.winPercentile(Lv(id), Math.round(LB.maxScoreForLevel(Lv(id)) * 0.5));
+        const p70 = LB.winPercentile(Lv(id), Math.round(LB.maxScoreForLevel(Lv(id)) * 0.7));
+        const p90 = LB.winPercentile(Lv(id), Math.round(LB.maxScoreForLevel(Lv(id)) * 0.9));
+        check(p50 < p70 && p70 < p90,
+          'L' + id + ': pct must rise with score (' + p50 + ' < ' + p70 + ' < ' + p90 + ')');
+      }
+      check(seen.size >= 10,
+        'at ratio 0.85 the 30 levels should show >= 10 distinct % (got ' + seen.size + ')');
+      console.log('win percentile at perfect play: L1 ' +
+        LB.winPercentile(Lv(1), 240).toFixed(1) + '%, L10 ' +
+        LB.winPercentile(Lv(10), 1100).toFixed(1) + '%, L30 ' +
+        LB.winPercentile(Lv(30), 2510).toFixed(1) + '%');
+    }
+
+    // 14b. Encouragement tiers: distinct, deterministic, and tied
+    // to what actually happened (best lines mention 纪录, stuck
+    // lines mention 卡住）.
+    {
+      const best = LB.encouragement(3, true, false, 1);
+      const perfect = LB.encouragement(3, false, false, 1);
+      const good = LB.encouragement(2, false, false, 1);
+      const stuck = LB.encouragement(1, false, true, 1);
+      [best, perfect, good, stuck].forEach((line, i) => {
+        check(typeof line === 'string' && line.length > 0,
+          'encouragement tier ' + i + ' should be a non-empty string');
+      });
+      check(new Set([best, perfect, good, stuck]).size === 4,
+        'the 4 tiers should give 4 distinct lines');
+      check(LB.encouragement(3, true, false, 1) === best,
+        'same inputs should give the same line (deterministic)');
+      check(best.includes('纪录'),
+        'the best tier should mention the new record (got ' + best + ')');
+      check(stuck.includes('卡住'),
+        'the stuck tier should mention being stuck (got ' + stuck + ')');
+      check(LB.encouragement(3, true, false, 1) !== LB.encouragement(3, true, false, 2) ||
+        LB.encouragement(2, false, false, 1) !== LB.encouragement(2, false, false, 2),
+        'the line should vary across levels for at least one tier');
+    }
+
+    // 14c. New-best flag.
+    check(LB.isNewBest({}, 1, 240) === true, 'first clear should be a new best');
+    check(LB.isNewBest({ 1: 240 }, 1, 200) === false, 'replaying worse should not be a new best');
+    check(LB.isNewBest({ 1: 240 }, 1, 300) === true, 'replaying better should be a new best');
+    check(LB.isNewBest(null, 1, 240) === true, 'missing scores map should still count a first clear');
+
+    // 14d. Two-screen flow: recordScore BEFORE building the board,
+    // so the rank already reflects the level just cleared.
+    {
+      const date = new Date(2026, 11, 10, 12);
+      const before = LB.buildBoard(0, date);
+      check(before.playerRank === 15, 'pre-win board at total 0 should be rank 15');
+      const lowestBot = before.entries.filter((e) => !e.isPlayer)
+        .map((e) => e.score).sort((a, b) => a - b)[0];
+      const scores = {};
+      LB.recordScore(scores, 1, lowestBot - 100);
+      const mid = LB.buildBoard(LB.totalScore(scores), date);
+      check(mid.playerRank === 15,
+        'total ' + (lowestBot - 100) + ' should still be rank 15 (lowest bot ' + lowestBot + ')');
+      LB.recordScore(scores, 1, lowestBot + 100);
+      const after = LB.buildBoard(LB.totalScore(scores), date);
+      check(after.playerRank === 14,
+        'total ' + (lowestBot + 100) + ' should climb to rank 14 (got ' + after.playerRank + ')');
+      check(LB.totalScore(scores) === lowestBot + 100,
+        'total should be the recorded best (' + LB.totalScore(scores) + ')');
+    }
+
+    // 14e. Popped counter: exact counts from deterministic auto-play.
+    {
+      const r1 = await autoPlay(1);
+      check(r1.game.status === 'win', 'L1 auto-play should win');
+      check(r1.game.score === 240 && r1.game.popped === 24,
+        'L1 should pop 24 hearts for 240 (got popped ' + r1.game.popped + ', score ' + r1.game.score + ')');
+      const r4 = await autoPlay(4);
+      check(r4.game.status === 'win', 'L4 auto-play should win');
+      check(r4.game.score === 460 && r4.game.popped === 37,
+        'L4 should pop 37 hearts (36 small + big) for 460 (got popped ' + r4.game.popped + ', score ' + r4.game.score + ')');
+    }
+
+    // 14f. Headless render: continue-mode leaderboard + win overlay
+    // at both sizes, no overflow/overlap.
+    {
+      const { Renderer } = require('../js/renderer.js');
+      const grad = { addColorStop() {} };
+      function fakeCtx() {
+        const calls = [];
+        const ctx = {
+          calls,
+          fillStyle: '', strokeStyle: '', lineWidth: 1, font: '',
+          textAlign: '', textBaseline: '', globalAlpha: 1,
+          lineCap: '', lineJoin: '', shadowColor: '', shadowBlur: 0,
+        };
+        const noop = () => {};
+        ['fillRect', 'beginPath', 'arc', 'arcTo', 'moveTo', 'lineTo',
+         'closePath', 'fill', 'stroke', 'clip', 'save', 'restore',
+         'translate', 'rotate', 'scale', 'setLineDash', 'strokeText',
+         'rect', 'quadraticCurveTo'
+        ].forEach((m) => { ctx[m] = noop; });
+        ctx.measureText = (t) => ({ width: String(t).length * 8 });
+        ctx.createLinearGradient = () => grad;
+        ctx.createRadialGradient = () => grad;
+        ctx.fillText = (text) => { calls.push({ m: 'fillText', text: String(text) }); };
+        ctx.drawImage = (img) => {
+          calls.push({ m: 'drawImage', name: img && img.name ? img.name : '?' });
+        };
+        return ctx;
+      }
+      const drawnTexts = (ctx) =>
+        ctx.calls.filter((c) => c.m === 'fillText').map((c) => c.text).join('\n');
+      function winInfo(levelId, score, stars, bowsLeft, popped, isNewBest, wasStuck) {
+        const level = Lv(levelId);
+        return {
+          levelId, score, stars, bowsLeft, popped, isNewBest, wasStuck,
+          percentile: LB.winPercentile(level, score),
+          cheer: LB.encouragement(stars, isNewBest, wasStuck, levelId),
+          buttons: [
+            { id: 'next', label: '下一关' },
+            { id: 'share', label: '分享' },
+            { id: 'select', label: '选关' },
+          ],
+        };
+      }
+
+      // Continue-mode leaderboard: footer says 點擊繼續, back rect present.
+      [[390, 844], [320, 568]].forEach(([W, H]) => {
+        const board = LB.buildBoard(0, new Date(2026, 11, 10, 12));
+        const ctx = fakeCtx();
+        const renderer = new Renderer(ctx, W, H);
+        renderer.safeTop = 50;
+        renderer.safeBottom = H;
+        let threw = null, rects = null;
+        try { rects = renderer.drawLeaderboard(board, { continueMode: true }); } catch (e) { threw = e; }
+        const tag = W + 'x' + H + ' leaderboard continue-mode';
+        check(!threw, tag + ': must not throw (got ' + threw + ')');
+        check(drawnTexts(ctx).includes('點擊繼續'),
+          tag + ': footer should say 點擊繼續');
+        check(!drawnTexts(ctx).includes('點擊返回'),
+          tag + ': footer should not say 點擊返回');
+        check(rects && rects.some((r) => r.id === 'back'),
+          tag + ': should return a back rect');
+        const ctx2 = fakeCtx();
+        const renderer2 = new Renderer(ctx2, W, H);
+        renderer2.safeTop = 50;
+        renderer2.safeBottom = H;
+        renderer2.drawLeaderboard(board);
+        check(drawnTexts(ctx2).includes('點擊返回'),
+          W + 'x' + H + ' leaderboard default: footer should still say 點擊返回');
+      });
+
+      // Win overlay: 3 stars + new best, and 1 star + stuck.
+      [[390, 844], [320, 568]].forEach(([W, H]) => {
+        [
+          ['best', winInfo(1, 240, 3, 2, 24, true, false)],
+          ['stuck', winInfo(10, 900, 1, 0, 86, false, true)],
+        ].forEach(([label, info]) => {
+          const ctx = fakeCtx();
+          const renderer = new Renderer(ctx, W, H);
+          renderer.safeTop = 50;
+          renderer.safeBottom = H;
+          let threw = null, rects = null;
+          try { rects = renderer.drawWinOverlay(info); } catch (e) { threw = e; }
+          const tag = W + 'x' + H + ' win overlay (' + label + ')';
+          check(!threw, tag + ': must not throw (got ' + threw + ')');
+          if (!rects) return;
+          const panel = rects.panel;
+          check(panel && panel.y >= 0 && panel.y + panel.h <= H,
+            tag + ': panel should fit on screen (y ' + (panel && panel.y) + ', h ' + (panel && panel.h) + ')');
+          check(rects.length === 3 &&
+            rects.map((r) => r.id).join(',') === 'next,share,select',
+            tag + ': should return the 3 buttons next/share/select');
+          rects.forEach((r) => {
+            check(r.x >= 0 && r.x + r.w <= W && r.y >= 0 && r.y + r.h <= H,
+              tag + ': button ' + r.id + ' should fit on screen');
+          });
+          for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+              const a = rects[i], b = rects[j];
+              check(a.x + a.w <= b.x || b.x + b.w <= a.x,
+                tag + ': buttons ' + a.id + ' and ' + b.id + ' must not overlap');
+            }
+          }
+          const texts = drawnTexts(ctx);
+          check(texts.includes('过关！'), tag + ': should draw the title');
+          check(texts.includes('分数 ' + info.score),
+            tag + ': should draw the score');
+          check(texts.includes('爆了 ' + info.popped + ' 粒爱心'),
+            tag + ': should draw the popped count');
+          check(texts.includes('剩 ' + info.bowsLeft + ' 把弓'),
+            tag + ': should draw the bows left');
+          check(texts.includes('分数比 ' + info.percentile.toFixed(1) + '% 的玩家更高'),
+            tag + ': should draw the percentile pill');
+          check(texts.includes(info.cheer),
+            tag + ': should draw the encouragement line');
+          check(texts.includes('新纪录！') === info.isNewBest,
+            tag + ': 新纪录！ should show iff new best');
+          console.log(tag + ': panelH ' + panel.h + ' (y ' + panel.y + '–' + (panel.y + panel.h) + ')');
+        });
+      });
+    }
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-30, refill, ammo-5 badge, 7-row boards, cupid pastel, 30 levels, leaderboard, win screen');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();

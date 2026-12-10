@@ -1037,9 +1037,10 @@
   // 點擊返回 — main.js sends any tap on this screen home.
   // Podium + 7 rows + pinned row fit at both 390x844 (46px rows)
   // and 320x568 (30px rows); sizes shrink with the screen.
-  Renderer.prototype.drawLeaderboard = function (board) {
+  Renderer.prototype.drawLeaderboard = function (board, opts) {
     var c = this.ctx, W = this.W, H = this.H;
     var self = this;
+    opts = opts || {};
     this.clear();
     var rects = [];
     var topY = (this.safeTop || 0) + 8;
@@ -1177,10 +1178,13 @@
       }
     }
 
-    // Bottom hint (same spot as the home footer).
+    // Bottom hint (same spot as the home footer). After a win the
+    // board is the first of two screens, so the hint reads 繼續 and
+    // any tap (back chip included) advances to the data screen;
+    // from the home dock it reads 返回 and any tap goes home.
     c.fillStyle = 'rgba(122,94,120,0.85)'; c.font = '12px sans-serif';
     c.textAlign = 'center';
-    c.fillText('點擊返回', W / 2, H - 22);
+    c.fillText(opts.continueMode ? '點擊繼續' : '點擊返回', W / 2, H - 22);
     return rects;
   };
 
@@ -1493,6 +1497,113 @@
         : { font: 15 });
       rects.push({ id: b.id, x: x, y: y, w: bw, h: 46 });
     }, this);
+    return rects;
+  };
+
+  // Win (data) screen — the SECOND screen after a level clear
+  // (2026-12-10): the leaderboard comes first, then this panel with
+  // the just-played level's data, an encouragement line and the fake
+  // percentile pill. Same pastel panel as drawOverlay, same buttons
+  // (next / share / select). info = { levelId, score, stars,
+  // bowsLeft, popped, isNewBest, wasStuck, percentile (number, one
+  // decimal), cheer (string), buttons }. Returns the button rects
+  // with the panel attached as rects.panel = {x, y, w, h} for tests.
+  Renderer.prototype.drawWinOverlay = function (info) {
+    var c = this.ctx, W = this.W, H = this.H;
+    var buttons = info.buttons || [];
+    var panelW = Math.min(W - 44, 344);
+    var panelH = 302;
+    var px = (W - panelW) / 2, py = (H - panelH) / 2;
+
+    // Dim the scene.
+    c.fillStyle = 'rgba(96,64,96,0.45)';
+    c.fillRect(0, 0, W, H);
+
+    // Confetti for a 2-3 star win (same as drawOverlay).
+    if (info.stars >= 2) {
+      var t = this.timeMs || 0;
+      var conf = ['#ff6fa5', '#ffc300', '#4fb52b', '#2f7bff', '#a55eff'];
+      for (var i = 0; i < 26; i++) {
+        var seed = i * 97.13;
+        var cx2 = (seed % W + Math.sin(t / 1200 + i) * 12 + W) % W;
+        var cy2 = ((seed * 1.7 + t * 0.06 * (0.6 + (i % 4) * 0.15)) % (H + 40)) - 20;
+        var ss = 4 + (i % 3) * 2;
+        c.save(); c.translate(cx2, cy2); c.rotate(t / 600 + i);
+        c.globalAlpha = 0.78;
+        c.fillStyle = conf[i % conf.length];
+        c.fillRect(-ss / 2, -ss / 4, ss, ss / 2);
+        c.restore();
+      }
+      c.globalAlpha = 1;
+    }
+
+    // Panel: pale pink-white, gentle shadow, soft outline.
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    this.roundRect(px, py + 4, panelW, panelH, 26); c.fill();
+    c.fillStyle = PANEL;
+    this.roundRect(px, py, panelW, panelH, 26); c.fill();
+    c.strokeStyle = PANEL_LINE; c.lineWidth = 2;
+    this.roundRect(px, py, panelW, panelH, 26); c.stroke();
+    c.lineWidth = 1;
+
+    // Flat pink accent bar under the top edge.
+    c.fillStyle = PINK;
+    this.roundRect(px + 22, py + 16, panelW - 44, 6, 3); c.fill();
+
+    c.fillStyle = INK; c.font = 'bold 25px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillText('过关！', W / 2, py + 54);
+
+    this.drawStarsRow(W / 2, py + 94, 18, info.stars);
+
+    // Stat lines (14px, muted mauve).
+    c.fillStyle = '#9a7f92'; c.font = '14px sans-serif';
+    c.fillText('分数 ' + info.score + ' · 爆了 ' + (info.popped || 0) + ' 粒爱心',
+      W / 2, py + 132);
+    var line2 = '第 ' + info.levelId + ' 关完成 · 剩 ' + info.bowsLeft + ' 把弓';
+    var line2W = this.measure(line2, '14px sans-serif');
+    var newBest = info.isNewBest ? ' 新纪录！' : '';
+    var totalW = line2W + (newBest ? this.measure(newBest, 'bold 14px sans-serif') : 0);
+    var lx = W / 2 - totalW / 2;
+    c.textAlign = 'left';
+    c.fillText(line2, lx, py + 156);
+    if (newBest) {
+      c.fillStyle = GOLD_DARK; c.font = 'bold 14px sans-serif';
+      c.fillText(newBest, lx + line2W, py + 156);
+    }
+    c.textAlign = 'center';
+
+    // Percentile pill (gold, prominent): 「分数比 97.3% 的玩家更高」.
+    var pctText = '分数比 ' + info.percentile.toFixed(1) + '% 的玩家更高';
+    var pctFont = 'bold 14px sans-serif';
+    var pillW = this.measure(pctText, pctFont) + 30;
+    var pillH = 32, pillX = (W - pillW) / 2, pillY = py + 168;
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    this.roundRect(pillX, pillY + 3, pillW, pillH, 16); c.fill();
+    c.fillStyle = GOLD;
+    this.roundRect(pillX, pillY, pillW, pillH, 16); c.fill();
+    c.fillStyle = GOLD_DARK; c.font = pctFont;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(pctText, W / 2, pillY + pillH / 2 + 1);
+    c.textBaseline = 'alphabetic';
+
+    // Encouragement line (13px, warm mauve).
+    c.fillStyle = INK; c.font = '13px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(info.cheer || '', W / 2, py + 222);
+
+    var rects = [];
+    var bw = (panelW - 32 - (buttons.length - 1) * 8) / buttons.length;
+    buttons.forEach(function (b, i) {
+      var x = px + 16 + i * (bw + 8), y = py + panelH - 58;
+      var primary = b.primary === true || b.id === 'next' || b.id === 'gotit' ||
+        b.id === 'restart';
+      this.button(x, y, bw, 46, b.label, primary
+        ? { bg: '#ff8fb2', color: '#ffffff', border: '#e87ba0', font: 16 }
+        : { font: 15 });
+      rects.push({ id: b.id, x: x, y: y, w: bw, h: 46 });
+    }, this);
+    rects.panel = { x: px, y: py, w: panelW, h: panelH };
     return rects;
   };
 
