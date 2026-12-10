@@ -160,7 +160,7 @@
   // ---- rewarded grants (free once per level while no ad unit is set) ----
   function grantHint() {
     var t = Logic.hint(game);
-    if (!t) { WX.toast('暂无可提示的气球'); return; }
+    if (!t) { WX.toast('暂无可提示的爱心'); return; }
     return true;
   }
 
@@ -461,11 +461,11 @@
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
       overlayRects = renderer.drawOverlay('规则', [
         '按下面一只颜色的弓，直接放上格',
-        '弓会自动射最底行的同色气球',
-        '上面的气球被下面挡住，射不到',
+        '弓会自动射最底行的同色爱心',
+        '上面的爱心被下面挡住，射不到',
         '爆了最底行，上面的会掉下来补位',
         '每把弓有 5 支箭，打完自动离开',
-        '大气球占 2×2 格，数字是还要射的箭数',
+        '大爱心占 2×2 格，数字是还要射的箭数',
         '看广告可以加多一格（每关一次）',
         '卡住了就按格子拿走一把弓',
       ], [{ id: 'rulesBack', label: '返回' }]);
@@ -496,7 +496,7 @@
       } else if (screen === 'failed') {
         overlayRects = renderer.drawOverlay(
           '弓用完了',
-          ['还有气球没爆', '重开再试一次'],
+          ['还有爱心没爆', '重开再试一次'],
           [{ id: 'restart', label: '重开', primary: true }, { id: 'select', label: '选关' }]);
       } else if (game.status === 'stuck' && !stuckDismissed) {
         overlayRects = renderer.drawOverlay(

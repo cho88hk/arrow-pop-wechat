@@ -720,6 +720,143 @@ async function autoPlay(levelId) {
     });
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill, ammo-5 badge, 7-row boards');
+  // 11. Cupid style + soft pastel chrome (2026-12-10): headless
+  // render check with a fake canvas context. The renderer draws
+  // heart-<colour>.png on the board and cupid-<colour>.png in the
+  // slots/picker (never the old balloon-/bow- sprites), the chrome
+  // has no Toy Sticker teal/honey left in it, no in-game text still
+  // says 气球, and the Canvas fallback still draws with no sprites
+  // loaded at all.
+  {
+    const { Renderer } = require('../js/renderer.js');
+    const grad = { addColorStop() {} };
+    function fakeCtx() {
+      const calls = [];
+      const fills = [];
+      const ctx = {
+        calls, fills,
+        fillStyle: '', strokeStyle: '', lineWidth: 1, font: '',
+        textAlign: '', textBaseline: '', globalAlpha: 1,
+        lineCap: '', lineJoin: '', shadowColor: '', shadowBlur: 0,
+        fontWeight: '',
+      };
+      const noop = () => {};
+      ['fillRect', 'beginPath', 'arc', 'arcTo', 'moveTo', 'lineTo',
+       'closePath', 'fill', 'stroke', 'clip', 'save', 'restore',
+       'translate', 'rotate', 'scale', 'setLineDash', 'strokeText',
+       'rect', 'quadraticCurveTo'
+      ].forEach((m) => { ctx[m] = noop; });
+      ctx.measureText = (t) => ({ width: String(t).length * 8 });
+      ctx.createLinearGradient = () => grad;
+      ctx.createRadialGradient = () => grad;
+      ctx.fillText = (text) => { calls.push({ m: 'fillText', text: String(text) }); };
+      ctx.drawImage = (img) => {
+        calls.push({ m: 'drawImage', name: img && img.name ? img.name : '?' });
+      };
+      return new Proxy(ctx, {
+        set(target, prop, value) {
+          if (prop === 'fillStyle' || prop === 'strokeStyle') target.fills.push(value);
+          target[prop] = value;
+          return true;
+        },
+      });
+    }
+    function stubImg(name) {
+      return { complete: true, naturalWidth: 256, name };
+    }
+    function loadStubs(renderer) {
+      ['red', 'blue', 'green', 'yellow', 'purple', 'orange'].forEach((color) => {
+        ['heart', 'arrow', 'cupid'].forEach((kind) => {
+          renderer.images[kind + '-' + color] = stubImg(kind + '-' + color);
+        });
+      });
+    }
+    const drawnNames = (ctx) =>
+      ctx.calls.filter((c) => c.m === 'drawImage').map((c) => c.name);
+    const drawnTexts = (ctx) =>
+      ctx.calls.filter((c) => c.m === 'fillText').map((c) => c.text).join('\n');
+
+    // 11a. L4 play with sprites: hearts on the board, Cupids in the
+    // slots and picker, no old sprites, no 气球 text, no Toy Sticker
+    // teal/honey fills.
+    [[390, 844], [320, 568]].forEach(([W, H]) => {
+      const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(97) });
+      // The level message names the target; placeBow overwrites it
+      // afterwards, so check it before placing.
+      check(game.msg.includes('爱心') && !game.msg.includes('气球'),
+        'L4 level message should say 爱心, not 气球 (got ' + game.msg + ')');
+      Logic.placeBow(game, Logic.shootableTargets(game)[0].color);
+      const ctx = fakeCtx();
+      const renderer = new Renderer(ctx, W, H);
+      renderer.safeTop = 50;
+      renderer.safeBottom = H;
+      loadStubs(renderer);
+      const drawn = renderer.drawPlay(game);
+      check(!!drawn.slotRects && drawn.slotRects.length === 4,
+        W + 'x' + H + ': drawPlay should return 4 slot rects');
+      const names = drawnNames(ctx);
+      check(names.some((n) => n.indexOf('heart-') === 0),
+        W + 'x' + H + ': drawPlay should draw heart sprites (got ' + names.slice(0, 5).join(',') + ')');
+      check(names.some((n) => n.indexOf('cupid-') === 0),
+        W + 'x' + H + ': drawPlay should draw Cupid sprites in the slots/picker');
+      check(!names.some((n) => n.indexOf('balloon-') === 0 || n.indexOf('bow-') === 0),
+        W + 'x' + H + ': drawPlay must not draw old balloon-/bow- sprites');
+      check(!drawnTexts(ctx).includes('气球'),
+        W + 'x' + H + ': no drawn text should still say 气球');
+      check(!ctx.fills.includes('#0f6b78') && !ctx.fills.includes('#ffcf8a') &&
+        !ctx.fills.includes('#ffe6ae') && !ctx.fills.includes('#3a2a18'),
+        W + 'x' + H + ': no Toy Sticker teal/honey/cocoa fills should be drawn');
+      check(ctx.fills.includes('#fff8fc'),
+        W + 'x' + H + ': the pale pastel panel should be drawn');
+      // Big heart: L4 has one; its number badge is drawn by numBadge
+      // (fillText of the bare HP number) — the badge text is the HP.
+      const big = game.board.find((b) => b.type === 'big');
+      check(!!big && drawnTexts(ctx).includes(String(big.hp)),
+        W + 'x' + H + ': the big heart HP number should be drawn');
+    });
+
+    // 11b. Fallback with NO sprites loaded: Canvas hearts + Canvas
+    // bows must draw without exception, with zero drawImage calls.
+    [[390, 844], [320, 568]].forEach(([W, H]) => {
+      const game = Logic.createGame(LevelData.levelById(4), { rng: Logic.mulberry32(99) });
+      Logic.placeBow(game, Logic.shootableTargets(game)[0].color);
+      const ctx = fakeCtx();
+      const renderer = new Renderer(ctx, W, H);
+      renderer.safeTop = 50;
+      renderer.safeBottom = H;
+      let threw = null;
+      try {
+        renderer.drawPlay(game);
+        renderer.drawHome({ unlockedLevel: 4, stars: {} }, 4, true);
+        renderer.drawLevelSelect({ unlockedLevel: 4, stars: {} });
+      } catch (e) { threw = e; }
+      check(!threw, W + 'x' + H + ': fallback render must not throw (got ' + threw + ')');
+      check(drawnNames(ctx).length === 0,
+        W + 'x' + H + ': fallback render should call drawImage 0 times (got ' +
+        drawnNames(ctx).length + ')');
+      check(drawnTexts(ctx).length > 0,
+        W + 'x' + H + ': fallback render should still draw text');
+    });
+
+    // 11c. Home + level select with sprites: decorative hearts (not
+    // balloons) and no Toy Sticker fills.
+    {
+      const ctx = fakeCtx();
+      const renderer = new Renderer(ctx, 390, 844);
+      renderer.safeTop = 50;
+      renderer.safeBottom = 844;
+      loadStubs(renderer);
+      renderer.drawHome({ unlockedLevel: 4, stars: {} }, 4, true);
+      const names = drawnNames(ctx);
+      check(names.some((n) => n.indexOf('heart-') === 0),
+        'home should draw decorative heart sprites');
+      check(!names.some((n) => n.indexOf('balloon-') === 0),
+        'home must not draw old balloon sprites');
+      check(!ctx.fills.includes('#ffcf5e') && !ctx.fills.includes('#ff7a5c'),
+        'home must not use the sunset gradient colours');
+    }
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-10, refill, ammo-5 badge, 7-row boards, cupid pastel');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();

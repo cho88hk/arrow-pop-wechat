@@ -1,12 +1,14 @@
 // renderer.js — Canvas 2D drawing for arrow-pop-wechat.
-// "Toy Sticker" style v2 (2026-12-09, docs/art-direction-v2.md):
-// every UI element is a die-cut sticker — flat saturated colour,
-// thick dark-cocoa outline, hard offset shadow, no gloss gradients.
-// Home is a warm sunset, the play screen a honey background with
-// polka dots and a deep teal board panel. Balloons use the PNG
-// sprites (images/, transparent) with Canvas fallbacks while a
-// sprite is loading or if a file is missing; bows are drawn so they
-// stay readable at slot size. No realistic military, no blood.
+// "Soft Pastel" style (2026-12-10, docs/cupid-design.md — Toy
+// Sticker v2 superseded): the Cupid reference's dreamy sky —
+// lavender -> pink -> peach, soft clouds, sparkles, tiny floating
+// hearts — with pale pink-white panels, soft mauve outlines and
+// gentle shadows, no hard edges, no gloss gradients. Balloons are
+// now hearts (heart-<colour>.png) and placed bows are Cupids
+// (cupid-<colour>.png); both use the PNG sprites (images/,
+// transparent) with Canvas fallbacks while a sprite is loading or
+// if a file is missing. The old balloon-/bow- PNGs stay on disk
+// unused. No realistic military, no blood.
 // Returns rect lists ({id,x,y,w,h}) so main.js can route taps.
 
 (function (root) {
@@ -19,26 +21,27 @@
     ? require('./logic.js')
     : root.Logic;
 
-  // ---- palette (Toy Sticker v2, docs/art-direction-v2.md) ----
-  var INK = '#3a2a18';          // dark cocoa: all outlines + body text
-  var MUTED = '#8a7a63';
-  var LINE = '#e8d9bd';
-  var BG_TOP = '#ffe6ae';       // warm honey play background
-  var BG_BOTTOM = '#ffcf8a';
-  var PANEL = '#fffdf6';        // warm white sticker card
+  // ---- palette (Soft Pastel, 2026-12-10, docs/cupid-design.md) ----
+  var INK = '#7a5e78';          // muted mauve: all outlines + body text
+  var MUTED = '#a98ba6';
+  var LINE = '#f0d3e2';
+  var BG_TOP = '#dcd5f6';       // pastel sky: lavender -> pink -> peach
+  var BG_MID = '#f9cfe3';
+  var BG_BOTTOM = '#ffe6c8';
+  var PANEL = '#fff8fc';        // pale pink-white card / board panel
+  var PANEL_LINE = '#f4c8dc';   // soft pink panel outline
   var WHITE = '#ffffff';
-  var SKY_TOP = '#ffcf5e';      // sunset home: yellow -> orange -> red-orange
-  var SKY_MID = '#ff9e57';
-  var SKY_BOTTOM = '#ff7a5c';
-  var PINK = '#ff5f8f';         // title gradient start
-  var ORANGE = '#ff8a1e';       // title gradient end, +1 slot pill
-  var GREEN_TOP = '#4fbf3a';    // flat PLAY green (no gradient)
-  var GREEN_BOTTOM = '#4fbf3a';
+  var SKY_TOP = '#dcd5f6';      // home sky, same pastel gradient
+  var SKY_MID = '#f9cfe3';
+  var SKY_BOTTOM = '#ffe6c8';
+  var PINK = '#ff8fb2';         // title gradient start, PLAY, accents
+  var LILAC = '#c9b8f0';        // title gradient end
+  var PLAY_PINK = '#ff8fb2';    // soft pastel PLAY button
   var GOLD = '#ffc300';
   var GOLD_DARK = '#8a5a00';
-  var BOARD_BORDER = '#ffffff'; // 4px white border on the teal board
-  var BOARD_TEAL = '#0f6b78';   // deep teal board panel
-  var EMPTY_SLOT = '#ffefd0';   // pale empty-slot sticker
+  var BOARD_BORDER = '#f4c8dc'; // soft pink border on the pale board
+  var BOARD_FILL = '#fff8fc';   // pale pink-white board panel
+  var EMPTY_SLOT = '#fdf0f6';   // pale empty-slot card
 
   var SPRITE_COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange'];
 
@@ -68,14 +71,46 @@
     return g;
   }
 
-  function drawCloud(ctx, x, y, s) {
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  function drawCloud(ctx, x, y, s, color) {
+    ctx.fillStyle = color || 'rgba(255,255,255,0.9)';
     ctx.beginPath();
     ctx.arc(x, y, 20 * s, 0, Math.PI * 2);
     ctx.arc(x + 20 * s, y - 9 * s, 15 * s, 0, Math.PI * 2);
     ctx.arc(x + 40 * s, y, 17 * s, 0, Math.PI * 2);
     ctx.arc(x + 20 * s, y + 5 * s, 16 * s, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Four-point sparkle (a small diamond star), for the pastel sky.
+  function drawSparkle(ctx, x, y, r, color) {
+    var k = 0.28;
+    ctx.fillStyle = color || 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r * k, y - r * k);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x + r * k, y + r * k);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r * k, y + r * k);
+    ctx.lineTo(x - r, y);
+    ctx.lineTo(x - r * k, y - r * k);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Tiny heart (same classic curve as tools/generate-hearts.py),
+  // for floating decoration in the pastel sky. No face, no outline.
+  function drawMiniHeart(ctx, cx, cy, s, color) {
+    ctx.fillStyle = color || 'rgba(255,143,178,0.55)';
+    ctx.beginPath();
+    for (var i = 0; i <= 48; i++) {
+      var t = 2 * Math.PI * i / 48;
+      var x = 16 * Math.pow(Math.sin(t), 3);
+      var y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) - Math.cos(4 * t);
+      var px = cx + x * s / 16, py = cy - y * s / 16 + s * 0.1;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
   }
 
   function Renderer(ctx, W, H) {
@@ -101,7 +136,7 @@
     c.closePath();
   };
 
-  // Sticker button (v2): flat fill, hard offset shadow, thick cocoa
+  // Soft pastel button: flat fill, gentle mauve shadow, thin soft
   // outline, no gloss gradient. `opts.vertical` stacks the icon above
   // the label (used by the play-screen dock).
   Renderer.prototype.button = function (x, y, w, h, label, opts) {
@@ -110,13 +145,13 @@
     var bg = opts.bg || WHITE;
     var r = opts.radius != null ? opts.radius : Math.min(h / 2, 16);
     if (opts.shadow !== false) {
-      c.fillStyle = 'rgba(58,42,24,0.35)';
-      this.roundRect(x, y + 4, w, h, r); c.fill();
+      c.fillStyle = 'rgba(190,150,180,0.25)';
+      this.roundRect(x, y + 3, w, h, r); c.fill();
     }
     c.fillStyle = bg;
     this.roundRect(x, y, w, h, r); c.fill();
-    c.strokeStyle = opts.border || INK;
-    c.lineWidth = opts.selected ? 3 : 3;
+    c.strokeStyle = opts.border || PANEL_LINE;
+    c.lineWidth = opts.selected ? 2.5 : 2;
     this.roundRect(x, y, w, h, r); c.stroke();
     c.lineWidth = 1;
     var fg = opts.color || INK;
@@ -221,15 +256,15 @@
     c.lineWidth = 1;
   };
 
-  // Rounded "pill" used by HUD chips: white sticker, hard shadow,
-  // 2px cocoa outline (v2).
+  // Rounded "pill" used by HUD chips: soft pastel, gentle shadow,
+  // thin soft outline.
   Renderer.prototype.chip = function (x, y, w, h, label, bg, fg, iconName, iconColor) {
     var c = this.ctx;
-    c.fillStyle = 'rgba(58,42,24,0.28)';
-    this.roundRect(x, y + 3, w, h, h / 2); c.fill();
+    c.fillStyle = 'rgba(190,150,180,0.22)';
+    this.roundRect(x, y + 2, w, h, h / 2); c.fill();
     c.fillStyle = bg;
     this.roundRect(x, y, w, h, h / 2); c.fill();
-    c.strokeStyle = INK; c.lineWidth = 2;
+    c.strokeStyle = PANEL_LINE; c.lineWidth = 1.5;
     this.roundRect(x, y, w, h, h / 2); c.stroke(); c.lineWidth = 1;
     var tx = x + w / 2;
     if (iconName) {
@@ -328,26 +363,41 @@
     };
   };
 
-  // Warm honey backdrop (v2) used by the level select and the play
-  // screen: flat honey gradient + white polka dots.
+  // Soft pastel sky backdrop (2026-12-10): lavender -> pink -> peach
+  // gradient, soft pink clouds, sparkles and tiny floating hearts.
+  // Used by the level select and the play screen. Positions are
+  // deterministic per index (only a gentle sin drift animates), so
+  // the background never jumps between frames.
   Renderer.prototype.clear = function () {
     var c = this.ctx, W = this.W, H = this.H;
-    c.fillStyle = vGrad(c, 0, 0, 0, H, BG_TOP, BG_BOTTOM);
+    var t = this.timeMs || 0;
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, BG_TOP);
+    g.addColorStop(0.55, BG_MID);
+    g.addColorStop(1, BG_BOTTOM);
+    c.fillStyle = g;
     c.fillRect(0, 0, W, H);
-    // white polka dots, alpha 0.35
-    c.fillStyle = 'rgba(255,255,255,0.35)';
-    var step = 56;
-    for (var yy = step / 2; yy < H; yy += step) {
-      for (var xx = step / 2; xx < W; xx += step) {
-        var ox = (Math.floor(yy / step) % 2 === 0) ? 0 : step / 2;
-        c.beginPath(); c.arc(xx + ox, yy, 5, 0, Math.PI * 2); c.fill();
-      }
+    var drift = Math.sin(t / 5200) * 6;
+    drawCloud(c, 18 + drift, 120 + Math.sin(t / 4300) * 3, 0.6, 'rgba(255,232,242,0.85)');
+    drawCloud(c, W - 96 - drift, 210, 0.5, 'rgba(255,232,242,0.85)');
+    drawCloud(c, 30 - drift, H - 130, 0.55, 'rgba(255,232,242,0.8)');
+    drawCloud(c, W - 110 + drift, H - 90, 0.62, 'rgba(255,232,242,0.8)');
+    for (var i = 0; i < 8; i++) {
+      var sx = ((i * 173 + 41) % Math.max(1, W - 20)) + 10;
+      var sy = ((i * 211 + 67) % Math.max(1, H - 20)) + 10;
+      var tw = 0.6 + 0.4 * Math.sin(t / 900 + i * 1.7);
+      drawSparkle(c, sx, sy, 5 + (i % 3) * 2, 'rgba(255,255,255,' + tw.toFixed(2) + ')');
+    }
+    for (var j = 0; j < 5; j++) {
+      var hx = ((j * 229 + 90) % Math.max(1, W - 30)) + 15;
+      var hy = ((j * 167 + 130) % Math.max(1, H - 30)) + 15 + Math.sin(t / 1400 + j) * 4;
+      drawMiniHeart(c, hx, hy, 9 + (j % 2) * 3, 'rgba(255,143,178,0.4)');
     }
   };
 
-  // Home-screen sunset (v2): yellow -> orange -> red-orange gradient,
-  // a pale-yellow sun top-centre (clear of the gear and stars pill),
-  // and drifting clouds. Drawn every frame so it can animate gently.
+  // Home-screen sky: the same soft pastel gradient as clear(), with
+  // a soft glow (no hard sun disc), drifting pink clouds, sparkles
+  // and tiny floating hearts. Drawn every frame so it can animate.
   Renderer.prototype.fillSky = function () {
     var c = this.ctx, W = this.W, H = this.H;
     var t = this.timeMs || 0;
@@ -358,34 +408,41 @@
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
     var sx = W / 2, sy = (this.safeTop || 0) + 38;
-    var sg = c.createRadialGradient(sx, sy, 6, sx, sy, 78);
-    sg.addColorStop(0, 'rgba(255,250,220,0.98)');
-    sg.addColorStop(0.5, 'rgba(255,240,170,0.55)');
-    sg.addColorStop(1, 'rgba(255,240,170,0)');
+    var sg = c.createRadialGradient(sx, sy, 6, sx, sy, 90);
+    sg.addColorStop(0, 'rgba(255,250,235,0.55)');
+    sg.addColorStop(1, 'rgba(255,250,235,0)');
     c.fillStyle = sg;
-    c.beginPath(); c.arc(sx, sy, 78, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#fff3c4';
-    c.beginPath(); c.arc(sx, sy, 30, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 3;
-    c.beginPath(); c.arc(sx, sy, 30, 0, Math.PI * 2); c.stroke();
-    c.lineWidth = 1;
+    c.beginPath(); c.arc(sx, sy, 90, 0, Math.PI * 2); c.fill();
     var drift = Math.sin(t / 5200) * 8;
-    drawCloud(c, 22 + drift, 190 + Math.sin(t / 4300) * 4, 0.7);
-    drawCloud(c, W - 100 - drift, 258, 0.52);
-    drawCloud(c, 36 - drift, H - 150, 0.62);
-    drawCloud(c, W - 116 + drift, H - 100, 0.72);
+    drawCloud(c, 22 + drift, 190 + Math.sin(t / 4300) * 4, 0.7, 'rgba(255,232,242,0.9)');
+    drawCloud(c, W - 100 - drift, 258, 0.52, 'rgba(255,232,242,0.9)');
+    drawCloud(c, 36 - drift, H - 150, 0.62, 'rgba(255,232,242,0.85)');
+    drawCloud(c, W - 116 + drift, H - 100, 0.72, 'rgba(255,232,242,0.85)');
+    for (var i = 0; i < 6; i++) {
+      var px = ((i * 191 + 60) % Math.max(1, W - 20)) + 10;
+      var py = ((i * 173 + 100) % Math.max(1, H - 20)) + 10;
+      var tw = 0.6 + 0.4 * Math.sin(t / 900 + i * 1.7);
+      drawSparkle(c, px, py, 5 + (i % 3) * 2, 'rgba(255,255,255,' + tw.toFixed(2) + ')');
+    }
+    for (var j = 0; j < 4; j++) {
+      var qx = ((j * 251 + 120) % Math.max(1, W - 30)) + 15;
+      var qy = ((j * 197 + 300) % Math.max(1, H - 30)) + 15 + Math.sin(t / 1400 + j) * 4;
+      drawMiniHeart(c, qx, qy, 9 + (j % 2) * 3, 'rgba(255,143,178,0.45)');
+    }
   };
 
-  // PNG sprites (2026-12-06, candy restyle): balloon/arrow/bow x 6
-  // colours in images/, transparent background. `base` is '' in WeChat
-  // (paths are project-root relative) and '../' in the browser preview
-  // (tools/preview.html). Images load async; until one arrives, the
-  // draw sites fall back to the Canvas shapes. A missing file never
-  // throws — its entry simply stays unset.
+  // PNG sprites (2026-12-10, Cupid style): heart-<colour>.png,
+  // cupid-<colour>.png and arrow-<colour>.png x 6 colours in
+  // images/, transparent background. The old balloon-/bow- PNGs stay
+  // on disk but are no longer loaded. `base` is '' in
+  // WeChat (paths are project-root relative) and '../' in the browser
+  // preview (tools/preview.html). Images load async; until one
+  // arrives, the draw sites fall back to the Canvas shapes. A missing
+  // file never throws — its entry simply stays unset.
   Renderer.prototype.loadSprites = function (base) {
     var self = this;
     SPRITE_COLORS.forEach(function (color) {
-      ['balloon', 'arrow', 'bow'].forEach(function (kind) {
+      ['heart', 'arrow', 'cupid'].forEach(function (kind) {
         var name = kind + '-' + color;
         var img = null;
         if (typeof wx !== 'undefined' && wx.createImage) img = wx.createImage();
@@ -405,19 +462,6 @@
     var img = this.images && this.images[name];
     if (img && img.complete && img.naturalWidth > 0) return img;
     return null;
-  };
-
-  // Smiley face inside a balloon: two dot eyes + a smile arc.
-  Renderer.prototype.smiley = function (cx, cy, r, big) {
-    var c = this.ctx;
-    var er = big ? r * 0.11 : r * 0.13;
-    c.fillStyle = '#5b4a35';
-    c.beginPath(); c.arc(cx - r * 0.32, cy - r * 0.12, er, 0, Math.PI * 2); c.fill();
-    c.beginPath(); c.arc(cx + r * 0.32, cy - r * 0.12, er, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#5b4a35';
-    c.lineWidth = big ? 3 : 2;
-    c.beginPath(); c.arc(cx, cy + r * 0.08, r * 0.38, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
-    c.lineWidth = 1;
   };
 
   // Five-point star, used on the level select and the win panel.
@@ -459,16 +503,16 @@
   // Cute padlock for locked levels (drawn, not an emoji).
   Renderer.prototype.drawLock = function (cx, cy, s) {
     var c = this.ctx;
-    c.strokeStyle = '#b8a88f';
+    c.strokeStyle = '#c9a9bd';
     c.lineWidth = Math.max(2, s * 0.16);
     c.beginPath();
     c.arc(cx, cy - s * 0.12, s * 0.34, Math.PI, 0);
     c.stroke();
     c.lineWidth = 1;
-    c.fillStyle = '#b8a88f';
+    c.fillStyle = '#c9a9bd';
     this.roundRect(cx - s * 0.5, cy - s * 0.05, s, s * 0.72, s * 0.16);
     c.fill();
-    c.fillStyle = '#fdf6ec';
+    c.fillStyle = '#fff8fc';
     c.beginPath();
     c.arc(cx, cy + s * 0.22, s * 0.09, 0, Math.PI * 2);
     c.fill();
@@ -486,7 +530,7 @@
     c.save();
     c.translate(cx, cy);
     if (s !== 1) c.scale(s, s);
-    c.fillStyle = 'rgba(58,42,24,0.35)';
+    c.fillStyle = 'rgba(190,150,180,0.35)';
     c.beginPath(); c.arc(1.5, 3, r, 0, Math.PI * 2); c.fill();
     c.fillStyle = fill;
     c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
@@ -525,6 +569,62 @@
     c.lineWidth = 1;
   };
 
+  // Canvas heart (fallback while a heart sprite is loading /
+  // missing): the classic heart curve, pale tint fill, saturated
+  // dark outline, dashed stitch ring and white gloss — the same
+  // recipe as tools/generate-hearts.py, with NO face. `r` is the
+  // half-height of the heart.
+  Renderer.prototype.drawHeartShape = function (cx, cy, r, col) {
+    var c = this.ctx;
+    var s = r / 15;
+    var raw = [];
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (var i = 0; i < 60; i++) {
+      var t = 2 * Math.PI * i / 60;
+      var x = 16 * Math.pow(Math.sin(t), 3);
+      var y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) - Math.cos(4 * t);
+      var notch = Math.exp(-Math.pow(x / 5, 2));
+      if (y > 0) y += 2.2 * notch; // deepen the notch, as in the generator
+      raw.push([x, y]);
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    var midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+    function trace(scale) {
+      c.beginPath();
+      for (var j = 0; j < raw.length; j++) {
+        var px = cx + (raw[j][0] - midX) * s * scale;
+        var py = cy - (raw[j][1] - midY) * s * scale;
+        if (j === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.closePath();
+    }
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    // Stitch ring: the same curve scaled up, dashed in the main colour.
+    if (c.setLineDash) c.setLineDash([7, 6]);
+    c.strokeStyle = col.main; c.lineWidth = Math.max(2, r * 0.06);
+    trace(1.09); c.stroke();
+    if (c.setLineDash) c.setLineDash([]);
+    // Solid outline: a slightly larger heart in `dark`, then the pale
+    // fill on top — leaves a uniform dark rim around the fill.
+    c.fillStyle = col.dark;
+    trace(1.05); c.fill();
+    c.fillStyle = shade(col.main, 0.78);
+    trace(1); c.fill();
+    // Gloss: two white shines + a dot, clipped to the heart.
+    c.save();
+    trace(1); c.clip();
+    c.fillStyle = 'rgba(255,255,255,0.55)';
+    c.beginPath(); c.arc(cx - r * 0.32, cy - r * 0.34, r * 0.2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.45)';
+    c.beginPath(); c.arc(cx + r * 0.28, cy - r * 0.38, r * 0.14, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.5)';
+    c.beginPath(); c.arc(cx + r * 0.05, cy - r * 0.25, r * 0.06, 0, Math.PI * 2); c.fill();
+    c.restore();
+    c.lineWidth = 1;
+  };
+
   Renderer.prototype.drawBalloon = function (b, lay, shootable, hinted) {
     var c = this.ctx;
     var t = this.timeMs || 0;
@@ -541,7 +641,7 @@
     var cx = lay.boardX + (b.x + b.w / 2) * lay.cell;
     var cy = lay.boardY + (vy + b.h / 2) * lay.cell + bob;
     var col = LevelData.COLORS[b.color];
-    var img = this.sprite('balloon-' + b.color);
+    var img = this.sprite('heart-' + b.color);
     var alpha = shootable ? 1 : 0.72;
 
     if (img) {
@@ -551,11 +651,11 @@
         c.globalAlpha = alpha;
         c.drawImage(img, cx - size / 2, cy - size / 2, size, size);
         c.globalAlpha = 1;
+        if (shootable) this.shootableRing(cx, cy, size * 0.52);
         if (hinted) this.hintRing(cx, cy, size * 0.5, t);
-        // HP as a bare number badge (v2): same sticker badge as the
-        // bow ammo badge, top-right of the balloon, clear of its face.
-        // No HP bar, no words — the bar used to touch the balloon
-        // above, and that quirk is gone with this change.
+        // HP as a bare number badge: same badge as the bow ammo
+        // badge, top-right of the heart, clear of its face.
+        // No HP bar, no words.
         var br = Math.max(11, Math.min(16, lay.cell * 0.24));
         this.numBadge(cx + size * 0.38, cy - size * 0.38, br, col.main, b.hp);
       } else {
@@ -564,35 +664,20 @@
         c.globalAlpha = alpha;
         c.drawImage(img, cx - ssize / 2, cy - ssize / 2, ssize, ssize);
         c.globalAlpha = 1;
+        if (shootable) this.shootableRing(cx, cy, ssize * 0.52);
         if (hinted) this.hintRing(cx, cy, ssize * 0.5, t);
       }
       return;
     }
 
     // ---- Canvas fallback (sprite still loading / missing) ----
+    // A faceless pastel heart, same recipe as the sprite.
     var rr = b.type === 'big' ? lay.cell * 0.62 : lay.cell * 0.36;
     if (shootable || hinted) this.balloonGlow(cx, cy, rr, col.main, hinted);
     c.globalAlpha = alpha;
-    c.strokeStyle = '#cdbfa8'; c.lineWidth = 2;
-    c.beginPath(); c.moveTo(cx, cy + rr * 0.9); c.lineTo(cx, cy + rr + 14); c.stroke();
-    var g = c.createRadialGradient(cx - rr * 0.3, cy - rr * 0.35, rr * 0.15, cx, cy, rr);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.18, shade(col.main, 0.35));
-    g.addColorStop(1, col.main);
-    c.fillStyle = g;
-    c.beginPath(); c.arc(cx, cy, rr, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.9)';
-    c.lineWidth = Math.max(2, rr * 0.08);
-    c.beginPath(); c.arc(cx, cy, rr, 0, Math.PI * 2); c.stroke();
-    c.fillStyle = 'rgba(255,255,255,0.55)';
-    c.beginPath(); c.arc(cx - rr * 0.32, cy - rr * 0.34, rr * 0.2, 0, Math.PI * 2); c.fill();
-    this.smiley(cx, cy - rr * 0.08, rr, b.type === 'big');
-    c.fillStyle = col.dark;
-    c.beginPath();
-    c.moveTo(cx - rr * 0.12, cy + rr * 0.92); c.lineTo(cx + rr * 0.12, cy + rr * 0.92);
-    c.lineTo(cx, cy + rr * 1.08); c.closePath(); c.fill();
+    this.drawHeartShape(cx, cy, rr, col);
     c.globalAlpha = 1;
-    c.lineWidth = 1;
+    if (shootable) this.shootableRing(cx, cy, rr * 1.05);
     if (hinted) this.hintRing(cx, cy, rr, t);
     if (b.type === 'big') {
       var br2 = Math.max(11, Math.min(16, lay.cell * 0.24));
@@ -600,83 +685,105 @@
     }
   };
 
-  // Drawn bow (the PNG sprite reads as a thin bent line at slot size,
-  // so we draw a bolder one): thick white-outlined limb, visible arrow
-  // head, and — when ammo is given — a round number badge at the
-  // top-right showing arrows left (5 at placement, 5->4->3->2->1 as
-  // it fires; never 0, the bow leaves instead). `badgePop` is the
-  // 0..0.12s pop timer from logic (null = no pop).
+  // White ring around a shootable heart. On the pale board the
+  // pastel hearts are low-contrast, so the ring (not the fill) is
+  // what says "this one can be shot" — it stays strong on purpose.
+  Renderer.prototype.shootableRing = function (cx, cy, r) {
+    var c = this.ctx;
+    c.strokeStyle = 'rgba(255,255,255,0.95)';
+    c.lineWidth = 3;
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1;
+  };
+
+  // Placed bow = a Cupid (2026-12-10). The PNG sprite is drawn
+  // first, fitted inside the box by its smaller side — Cupids are
+  // wide figures (wings + bow), so they render smaller than the old
+  // bow in the same slot; the colour signal is the hair + bow. The
+  // number badge stays renderer-drawn at the box's top-right (the
+  // Cupid's arrow head is top-centre, so they never collide). The
+  // Canvas bow below is only the fallback while a sprite is loading
+  // or if a file is missing. When ammo is given, the badge shows
+  // arrows left (5 at placement, 5->4->3->2->1 as it fires; never 0,
+  // the bow leaves instead). `badgePop` is the 0..0.12s pop timer
+  // from logic (null = no pop).
   Renderer.prototype.drawBow = function (x, y, w, h, color, ammo, badgePop) {
     var c = this.ctx;
     var col = LevelData.COLORS[color] || LevelData.COLORS.red;
     var hasAmmo = ammo !== undefined && ammo !== null;
-    var S = Math.min(w, h * 0.82) * 0.94;
-    var cx = x + w / 2;
-    var cy = y + h / 2;
-    var bowX = cx - S * 0.12;
-    var top = cy - S * 0.34, bot = cy + S * 0.34;
-    var bulge = S * 0.32;
-    c.lineCap = 'round'; c.lineJoin = 'round';
+    var img = this.sprite('cupid-' + color);
+    if (img) {
+      var size = Math.min(w, h);
+      c.drawImage(img, x + (w - size) / 2, y + (h - size) / 2, size, size);
+    } else {
+      var S = Math.min(w, h * 0.82) * 0.94;
+      var cx = x + w / 2;
+      var cy = y + h / 2;
+      var bowX = cx - S * 0.12;
+      var top = cy - S * 0.34, bot = cy + S * 0.34;
+      var bulge = S * 0.32;
+      c.lineCap = 'round'; c.lineJoin = 'round';
 
-    // White outline behind the limb.
-    c.strokeStyle = 'rgba(255,255,255,0.96)';
-    c.lineWidth = S * 0.21;
-    c.beginPath();
-    c.moveTo(bowX + S * 0.20, top);
-    c.quadraticCurveTo(bowX - bulge * 2.1, cy, bowX + S * 0.20, bot);
-    c.stroke();
+      // White outline behind the limb.
+      c.strokeStyle = 'rgba(255,255,255,0.96)';
+      c.lineWidth = S * 0.21;
+      c.beginPath();
+      c.moveTo(bowX + S * 0.20, top);
+      c.quadraticCurveTo(bowX - bulge * 2.1, cy, bowX + S * 0.20, bot);
+      c.stroke();
 
-    // Coloured limb.
-    c.strokeStyle = col.main;
-    c.lineWidth = S * 0.14;
-    c.beginPath();
-    c.moveTo(bowX + S * 0.20, top);
-    c.quadraticCurveTo(bowX - bulge * 2.1, cy, bowX + S * 0.20, bot);
-    c.stroke();
+      // Coloured limb.
+      c.strokeStyle = col.main;
+      c.lineWidth = S * 0.14;
+      c.beginPath();
+      c.moveTo(bowX + S * 0.20, top);
+      c.quadraticCurveTo(bowX - bulge * 2.1, cy, bowX + S * 0.20, bot);
+      c.stroke();
 
-    // Grip.
-    c.strokeStyle = col.dark;
-    c.lineWidth = S * 0.16;
-    c.beginPath();
-    c.moveTo(bowX - bulge * 0.95, cy - S * 0.11);
-    c.lineTo(bowX - bulge * 0.95, cy + S * 0.11);
-    c.stroke();
+      // Grip.
+      c.strokeStyle = col.dark;
+      c.lineWidth = S * 0.16;
+      c.beginPath();
+      c.moveTo(bowX - bulge * 0.95, cy - S * 0.11);
+      c.lineTo(bowX - bulge * 0.95, cy + S * 0.11);
+      c.stroke();
 
-    // String.
-    c.strokeStyle = '#c9b7a0';
-    c.lineWidth = Math.max(1.2, S * 0.035);
-    c.beginPath();
-    c.moveTo(bowX + S * 0.20, top);
-    c.lineTo(bowX + S * 0.20, bot);
-    c.stroke();
+      // String.
+      c.strokeStyle = '#c9b7a0';
+      c.lineWidth = Math.max(1.2, S * 0.035);
+      c.beginPath();
+      c.moveTo(bowX + S * 0.20, top);
+      c.lineTo(bowX + S * 0.20, bot);
+      c.stroke();
 
-    // Nocked arrow shaft.
-    c.strokeStyle = '#8a6a44';
-    c.lineWidth = Math.max(1.5, S * 0.055);
-    c.beginPath();
-    c.moveTo(bowX + S * 0.12, cy);
-    c.lineTo(bowX + S * 0.66, cy);
-    c.stroke();
+      // Nocked arrow shaft.
+      c.strokeStyle = '#8a6a44';
+      c.lineWidth = Math.max(1.5, S * 0.055);
+      c.beginPath();
+      c.moveTo(bowX + S * 0.12, cy);
+      c.lineTo(bowX + S * 0.66, cy);
+      c.stroke();
 
-    // Arrow head.
-    c.fillStyle = col.main;
-    c.strokeStyle = col.dark;
-    c.lineWidth = Math.max(1, S * 0.02);
-    c.beginPath();
-    c.moveTo(bowX + S * 0.76, cy);
-    c.lineTo(bowX + S * 0.60, cy - S * 0.10);
-    c.lineTo(bowX + S * 0.63, cy);
-    c.lineTo(bowX + S * 0.60, cy + S * 0.10);
-    c.closePath(); c.fill(); c.stroke();
+      // Arrow head.
+      c.fillStyle = col.main;
+      c.strokeStyle = col.dark;
+      c.lineWidth = Math.max(1, S * 0.02);
+      c.beginPath();
+      c.moveTo(bowX + S * 0.76, cy);
+      c.lineTo(bowX + S * 0.60, cy - S * 0.10);
+      c.lineTo(bowX + S * 0.63, cy);
+      c.lineTo(bowX + S * 0.60, cy + S * 0.10);
+      c.closePath(); c.fill(); c.stroke();
 
-    // Fletching near the string.
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.moveTo(bowX + S * 0.14, cy);
-    c.lineTo(bowX - S * 0.02, cy - S * 0.10);
-    c.lineTo(bowX + S * 0.04, cy);
-    c.lineTo(bowX - S * 0.02, cy + S * 0.10);
-    c.closePath(); c.fill();
+      // Fletching near the string.
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.moveTo(bowX + S * 0.14, cy);
+      c.lineTo(bowX - S * 0.02, cy - S * 0.10);
+      c.lineTo(bowX + S * 0.04, cy);
+      c.lineTo(bowX - S * 0.02, cy + S * 0.10);
+      c.closePath(); c.fill();
+    }
 
     // Ammo number badge, top-right of the bow box. The badge is
     // number-only — no words. It pops 1.25 -> 1.0 for ~0.12s after
@@ -708,12 +815,12 @@
     this.fillSky();
     var rects = [];
 
-    // Settings gear in a white sticker circle (v2).
-    c.fillStyle = 'rgba(58,42,24,0.35)';
-    c.beginPath(); c.arc(32, topY + 25, 20, 0, Math.PI * 2); c.fill();
+    // Settings gear in a soft white circle.
+    c.fillStyle = 'rgba(190,150,180,0.25)';
+    c.beginPath(); c.arc(32, topY + 24, 20, 0, Math.PI * 2); c.fill();
     c.fillStyle = WHITE;
     c.beginPath(); c.arc(32, topY + 21, 20, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = INK; c.lineWidth = 3;
+    c.strokeStyle = PANEL_LINE; c.lineWidth = 2;
     c.beginPath(); c.arc(32, topY + 21, 20, 0, Math.PI * 2); c.stroke();
     c.lineWidth = 1;
     this.icon('gear', 32, topY + 21, 20, INK);
@@ -723,43 +830,43 @@
     var total = LevelData.totalStars(progress && progress.stars);
     this.chip(W - this.rightSafe() - 90, topY + 4, 90, 34, '★ ' + total, 'rgba(255,255,255,0.95)', GOLD_DARK);
 
-    // Title: pink->orange gradient glyphs, thick cocoa outline, hard
-    // shadow. Drawn shadow -> stroke -> fill, with a round line join,
-    // so the outline never reads as a line through the text (the
-    // preview's quirk came from stroking over the fill).
+    // Title: pink->lilac gradient glyphs, thin soft mauve outline,
+    // gentle shadow. Drawn shadow -> stroke -> fill, with a round
+    // line join, so the outline never reads as a line through the
+    // text (the old preview's quirk came from stroking over the fill).
     var titleY = topY + (H < 640 ? 92 : 112);
     var titleSize = Math.min(44, Math.round(W * 0.112));
     c.font = 'bold ' + titleSize + 'px sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.lineJoin = 'round';
-    c.fillStyle = 'rgba(58,42,24,0.35)';
-    c.fillText('射箭消除', W / 2 + 3, titleY + 5);
-    c.lineWidth = Math.max(5, titleSize * 0.18);
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    c.fillText('丘比特心动箭', W / 2 + 2, titleY + 4);
+    c.lineWidth = Math.max(4, titleSize * 0.14);
     c.strokeStyle = INK;
-    c.strokeText('射箭消除', W / 2, titleY);
-    c.fillStyle = vGrad(c, W / 2 - 120, titleY - 20, W / 2 + 120, titleY + 20, PINK, ORANGE);
-    c.fillText('射箭消除', W / 2, titleY);
+    c.strokeText('丘比特心动箭', W / 2, titleY);
+    c.fillStyle = vGrad(c, W / 2 - 120, titleY - 20, W / 2 + 120, titleY + 20, PINK, LILAC);
+    c.fillText('丘比特心动箭', W / 2, titleY);
     c.lineWidth = 1;
     c.lineJoin = 'miter';
     c.textBaseline = 'alphabetic';
 
     // Tagline on a soft translucent pill.
-    var tag = '按颜色 · 放弓 · 箭自己射爆气球';
+    var tag = '按颜色 · 放弓 · 箭自己射爆爱心';
     var tagFont = 'bold 14px sans-serif';
     var tagW = this.measure(tag, tagFont) + 34;
     this.chip(W / 2 - tagW / 2, titleY + 26, tagW, 28, tag, 'rgba(255,255,255,0.92)', INK);
 
-    // Big flat-green sticker PLAY (v2): hard shadow, cocoa outline.
+    // Big soft-pink PLAY: gentle shadow, white outline.
     var playW = Math.min(W - 84, 288);
     var playX = (W - playW) / 2;
     var playY = titleY + 74;
     var playH = 66;
     var playLabel = nextLevelId > 1 ? '继续第 ' + nextLevelId + ' 关' : '开始游戏';
-    c.fillStyle = 'rgba(58,42,24,0.4)';
-    this.roundRect(playX, playY + 5, playW, playH, playH / 2); c.fill();
-    c.fillStyle = GREEN_TOP;
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    this.roundRect(playX, playY + 4, playW, playH, playH / 2); c.fill();
+    c.fillStyle = PLAY_PINK;
     this.roundRect(playX, playY, playW, playH, playH / 2); c.fill();
-    c.strokeStyle = INK; c.lineWidth = 3;
+    c.strokeStyle = WHITE; c.lineWidth = 2.5;
     this.roundRect(playX, playY, playW, playH, playH / 2); c.stroke(); c.lineWidth = 1;
     var labelFont = 'bold 23px sans-serif';
     var labelW = this.measure(playLabel, labelFont);
@@ -788,7 +895,7 @@
       { icon: 'sound', iconExtra: soundOn ? 'on' : 'off', vertical: true, font: 11, iconColor: '#2fae52' });
     rects.push({ id: 'sound', x: dockX + (btnW + gap) * 2, y: dockY, w: btnW, h: btnH });
 
-    // Decorative balloons spread through the space under the dock.
+    // Decorative hearts spread through the space under the dock.
     var decoTop = dockY + btnH + 46;
     var decoBot = H - 54;
     var span = Math.max(0, decoBot - decoTop);
@@ -801,20 +908,17 @@
       { fx: 0.81, fy: 0.72, color: 'purple', s: 76, ph: 5.3 },
     ];
     deco.forEach(function (d) {
-      var img = self.sprite('balloon-' + d.color);
+      var img = self.sprite('heart-' + d.color);
       var s = d.s * scale;
       var bob = Math.sin(t / 900 + d.ph) * 4;
       var x = W * d.fx, y = decoTop + span * d.fy + bob;
       if (img) {
         c.drawImage(img, x - s / 2, y - s / 2, s, s);
       } else {
-        var col = LevelData.COLORS[d.color];
-        c.fillStyle = col.main;
-        c.beginPath(); c.arc(x, y, s * 0.4, 0, Math.PI * 2); c.fill();
-        self.smiley(x, y, s * 0.4, false);
+        self.drawHeartShape(x, y, s * 0.4, LevelData.COLORS[d.color]);
       }
     });
-    c.fillStyle = 'rgba(255,255,255,0.92)'; c.font = '12px sans-serif'; c.textAlign = 'center';
+    c.fillStyle = 'rgba(122,94,120,0.85)'; c.font = '12px sans-serif'; c.textAlign = 'center';
     c.fillText('休闲益智 · 广告只是激励视频，不会中途弹出', W / 2, H - 22);
     return rects;
   };
@@ -854,12 +958,12 @@
       var unlocked = lv.id <= (progress.unlockedLevel || 1);
       var stars = (progress.stars && progress.stars[lv.id]) || 0;
       var done = stars > 0;
-      c.fillStyle = 'rgba(58,42,24,0.3)';
-      this.roundRect(x, y + 4, size, size, 18); c.fill();
-      c.fillStyle = unlocked ? PANEL : '#f2e9d8';
+      c.fillStyle = 'rgba(190,150,180,0.22)';
+      this.roundRect(x, y + 3, size, size, 18); c.fill();
+      c.fillStyle = unlocked ? PANEL : '#f6ecf3';
       this.roundRect(x, y, size, size, 18); c.fill();
-      c.strokeStyle = done ? '#f5a623' : (unlocked ? INK : '#d8cbb2');
-      c.lineWidth = done ? 3 : 2;
+      c.strokeStyle = done ? '#f5a623' : (unlocked ? PANEL_LINE : '#e3d3de');
+      c.lineWidth = done ? 2.5 : 2;
       this.roundRect(x, y, size, size, 18); c.stroke(); c.lineWidth = 1;
       if (unlocked) {
         c.fillStyle = INK;
@@ -888,7 +992,7 @@
     var lvFont = 'bold 15px sans-serif';
     var lv = '第 ' + game.level.id + ' 关';
     var lvW = this.measure(lv, lvFont) + 30;
-    this.chip(x0, y, lvW, 32, lv, 'rgba(255,255,255,0.96)', '#2f6b9a');
+    this.chip(x0, y, lvW, 32, lv, 'rgba(255,255,255,0.96)', INK);
     var sc = '分数 ' + game.score;
     var scW = this.measure(sc, lvFont) + 30;
     this.chip(x1 - scW, y, scW, 32, sc, 'rgba(255,246,214,0.98)', GOLD_DARK);
@@ -899,7 +1003,7 @@
     var rmW = this.measure(rm, lvFont) + 30;
     var rmX = (x0 + x1 - rmW) / 2;
     if (rmX - 8 >= x0 + lvW && rmX + rmW + 8 <= x1 - scW) {
-      this.chip(rmX, y, rmW, 32, rm, 'rgba(255,255,255,0.92)', '#2f6b9a');
+      this.chip(rmX, y, rmW, 32, rm, 'rgba(255,255,255,0.92)', INK);
     }
   };
 
@@ -914,19 +1018,21 @@
     c.fillStyle = INK; c.font = '13px sans-serif'; c.textAlign = 'left';
     c.fillText(game.msg, lay.innerX, this.safeTop + 64, lay.innerW);
 
-    // Deep teal board panel (v2): flat, 4px white border, thin white
-    // inner border, hard shadow. Balloons pop against the teal.
+    // Pale pink-white board panel: soft shadow, soft pink border,
+    // thin pale inner border. The pastel hearts are low-contrast on
+    // it, so the shootable white rings (drawn per heart) carry the
+    // readability — the panel itself stays light on purpose.
     var pad = 12;
-    c.fillStyle = 'rgba(58,42,24,0.35)';
-    this.roundRect(lay.boardX - pad, lay.boardY - pad + 6,
+    c.fillStyle = 'rgba(190,150,180,0.25)';
+    this.roundRect(lay.boardX - pad, lay.boardY - pad + 4,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.fill();
-    c.fillStyle = BOARD_TEAL;
+    c.fillStyle = BOARD_FILL;
     this.roundRect(lay.boardX - pad, lay.boardY - pad,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.fill();
-    c.strokeStyle = BOARD_BORDER; c.lineWidth = 4;
+    c.strokeStyle = BOARD_BORDER; c.lineWidth = 3;
     this.roundRect(lay.boardX - pad, lay.boardY - pad,
       lay.boardW + pad * 2, lay.boardH + pad * 2, 30); c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 1.5;
+    c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.5;
     this.roundRect(lay.boardX - pad + 6, lay.boardY - pad + 6,
       lay.boardW + pad * 2 - 12, lay.boardH + pad * 2 - 12, 24); c.stroke();
     c.lineWidth = 1;
@@ -1012,7 +1118,7 @@
     var qLabel = '箭袋 ' + Logic.bowsLeft(game);
     var qFont = 'bold 12px sans-serif';
     var qW = this.measure(qLabel, qFont) + 22;
-    this.chip(x1 - qW, lay.slotsY - 26, qW, 22, qLabel, 'rgba(255,255,255,0.92)', '#2f6b9a');
+    this.chip(x1 - qW, lay.slotsY - 26, qW, 22, qLabel, 'rgba(255,255,255,0.92)', INK);
     // +1 slot, once per level via rewarded video (the grant lives in
     // main.js). The pill sits in the slots header row, left of the
     // quiver chip: the row is otherwise just a label, so it fits even
@@ -1023,25 +1129,25 @@
     var asW = this.measure(asLabel, qFont) + 32; // room for the play icon
     var asX = x1 - qW - 8 - asW, asY = lay.slotsY - 26;
     if (game.extraSlotUnlocked) {
-      this.chip(asX, asY, asW, 22, asLabel, '#dfe6ec', '#8a97a3');
+      this.chip(asX, asY, asW, 22, asLabel, '#e9e0e8', '#a89aa6');
     } else {
-      this.chip(asX, asY, asW, 22, asLabel, '#ff9f43', '#ffffff', 'play', '#ffffff');
+      this.chip(asX, asY, asW, 22, asLabel, '#ff8fb2', '#ffffff', 'play', '#ffffff');
       addSlotRect = { id: 'addslot', x: asX, y: asY, w: asW, h: 22 };
     }
     var slotRects = [];
     game.slots.forEach(function (bow, i) {
       var x = lay.innerX + i * lay.slotW, y = lay.slotsY;
       var w = lay.slotW - 6, h = lay.slotH;
-      c.fillStyle = 'rgba(58,42,24,0.3)';
+      c.fillStyle = 'rgba(190,150,180,0.22)';
       self.roundRect(x, y + 3, w, h, 13); c.fill();
       if (bow) {
-        // Occupied: white sticker card, 5px colour top-bar, cocoa outline.
+        // Occupied: pale card, 5px colour top-bar, soft outline.
         var bc = LevelData.COLORS[bow.color];
         c.fillStyle = PANEL;
         self.roundRect(x, y, w, h, 13); c.fill();
         c.fillStyle = bc.main;
         self.roundRect(x + 10, y + 3, w - 20, 5, 2); c.fill();
-        c.strokeStyle = INK; c.lineWidth = 3;
+        c.strokeStyle = PANEL_LINE; c.lineWidth = 2;
         self.roundRect(x, y, w, h, 13); c.stroke(); c.lineWidth = 1;
         var bw = Math.min(w - 10, 100);
         self.drawBow(x + (w - bw) / 2, y + 7, bw, h - 12, bow.color, bow.ammo, bow.badgePop);
@@ -1068,7 +1174,7 @@
     c.fillText('按一下，直接放上格', lay.innerX, lay.pickY - 9);
     var ofLabel = '场上 ' + Logic.deployedBows(game);
     var ofW = this.measure(ofLabel, qFont) + 22;
-    this.chip(x1 - ofW, lay.pickY - 26, ofW, 22, ofLabel, 'rgba(255,255,255,0.92)', '#2f6b9a');
+    this.chip(x1 - ofW, lay.pickY - 26, ofW, 22, ofLabel, 'rgba(255,255,255,0.92)', INK);
     var pickRects = [];
     var keys = Object.keys(game.inventory);
     keys.forEach(function (col, i) {
@@ -1076,12 +1182,12 @@
       var w = lay.pickW - 6, h = lay.pickH;
       var empty = (game.inventory[col] || 0) <= 0;
       var cc = LevelData.COLORS[col];
-      c.fillStyle = 'rgba(58,42,24,0.3)';
+      c.fillStyle = 'rgba(190,150,180,0.22)';
       self.roundRect(x, y + 3, w, h, 14); c.fill();
-      c.fillStyle = empty ? '#f2e9d8' : PANEL;
+      c.fillStyle = empty ? '#f6ecf3' : PANEL;
       self.roundRect(x, y, w, h, 14); c.fill();
-      c.strokeStyle = empty ? '#d8cbb2' : cc.main;
-      c.lineWidth = 3;
+      c.strokeStyle = empty ? '#e3d3de' : cc.main;
+      c.lineWidth = 2;
       self.roundRect(x, y, w, h, 14); c.stroke(); c.lineWidth = 1;
       if (!empty) {
         var bw2 = Math.min(w - 12, 110);
@@ -1132,7 +1238,7 @@
     var px = (W - panelW) / 2, py = (H - panelH) / 2;
 
     // Dim the scene.
-    c.fillStyle = 'rgba(18,32,52,0.5)';
+    c.fillStyle = 'rgba(96,64,96,0.45)';
     c.fillRect(0, 0, W, H);
 
     // Confetti around the panel for a 2-3 star win.
@@ -1153,12 +1259,12 @@
       c.globalAlpha = 1;
     }
 
-    // Panel (v2): flat warm white, hard offset shadow, cocoa outline.
-    c.fillStyle = 'rgba(58,42,24,0.4)';
-    this.roundRect(px, py + 6, panelW, panelH, 26); c.fill();
+    // Panel: pale pink-white, gentle shadow, soft outline.
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    this.roundRect(px, py + 4, panelW, panelH, 26); c.fill();
     c.fillStyle = PANEL;
     this.roundRect(px, py, panelW, panelH, 26); c.fill();
-    c.strokeStyle = INK; c.lineWidth = 3;
+    c.strokeStyle = PANEL_LINE; c.lineWidth = 2;
     this.roundRect(px, py, panelW, panelH, 26); c.stroke();
     c.lineWidth = 1;
 
@@ -1172,7 +1278,7 @@
 
     if (hasStars) this.drawStarsRow(W / 2, py + 94, 18, opts.stars);
 
-    c.fillStyle = '#7d6a55'; c.font = '14px sans-serif'; c.fontWeight = 'normal';
+    c.fillStyle = '#9a7f92'; c.font = '14px sans-serif'; c.fontWeight = 'normal';
     lines.forEach(function (ln, i) {
       c.fillText(ln, W / 2, py + 86 + starBlock + i * 24);
     });
@@ -1184,7 +1290,7 @@
       var primary = b.primary === true || b.id === 'next' || b.id === 'gotit' ||
         b.id === 'restart';
       this.button(x, y, bw, 46, b.label, primary
-        ? { bg: '#ff7aa2', color: '#ffffff', border: '#e85c88', font: 16 }
+        ? { bg: '#ff8fb2', color: '#ffffff', border: '#e87ba0', font: 16 }
         : { font: 15 });
       rects.push({ id: b.id, x: x, y: y, w: bw, h: 46 });
     }, this);
