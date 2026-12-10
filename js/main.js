@@ -18,6 +18,9 @@
   var Renderer = (typeof require === 'function')
     ? require('./renderer.js').Renderer
     : root.RendererModule.Renderer;
+  var Leaderboard = (typeof require === 'function')
+    ? require('./leaderboard.js')
+    : root.Leaderboard;
   var WX = (typeof require === 'function')
     ? require('./wechat.js')
     : root.WeChat;
@@ -68,14 +71,16 @@
   // one arrives the renderer draws the Canvas fallback shapes.
   renderer.loadSprites(typeof wx !== 'undefined' ? '' : '../');
   var progress = WX.loadProgress();
-  if (!progress || typeof progress !== 'object') progress = { unlockedLevel: 1, stars: {} };
+  if (!progress || typeof progress !== 'object') progress = { unlockedLevel: 1, stars: {}, scores: {} };
   if (!progress.stars || typeof progress.stars !== 'object') progress.stars = {};
+  if (!progress.scores || typeof progress.scores !== 'object') progress.scores = {};
   if (typeof progress.unlockedLevel !== 'number') progress.unlockedLevel = 1;
   var clearedCount = 0;
 
-  var screen = 'home'; // 'home' | 'settings' | 'select' | 'rules' | 'play' | 'cleared' | 'failed'
+  var screen = 'home'; // 'home' | 'settings' | 'select' | 'rules' | 'leaderboard' | 'play' | 'cleared' | 'failed'
   var game = null;      // Logic game state, or null outside play
   var currentLevelId = 1;
+  var leaderboardBoard = null; // built when the leaderboard opens
   var lastStars = 0;
   var stuckDismissed = false;
   var prevGameStatus = 'play';
@@ -85,6 +90,7 @@
 
   var homeRects = [];
   var selectRects = [];
+  var leaderboardRects = [];
   var overlayRects = [];
   var slotRects = [];
   var pickRects = [];
@@ -133,6 +139,16 @@
     WX.showBanner(); // banner only on the level-select screen
   }
 
+  // Fake leaderboard (bots only, js/leaderboard.js): built fresh on
+  // open, so the countdown is live and the week's bots are current.
+  function showLeaderboard() {
+    leaderboardBoard = Leaderboard.buildBoard(
+      Leaderboard.totalScore(progress.scores), new Date());
+    screen = 'leaderboard';
+    game = null;
+    WX.playTap();
+  }
+
   function nextLevelId() {
     return Math.min(progress.unlockedLevel || 1, LevelData.LEVELS.length);
   }
@@ -145,6 +161,9 @@
       progress.unlockedLevel = LevelData.LEVELS.length;
     }
     progress.stars[currentLevelId] = Math.max(progress.stars[currentLevelId] || 0, stars);
+    // Best score per level: replaying worse never lowers it. The
+    // leaderboard's 總分 is the sum of these bests.
+    Leaderboard.recordScore(progress.scores, currentLevelId, game.score);
     WX.saveProgress(progress);
     clearedCount += 1;
     screen = 'cleared';
@@ -245,6 +264,7 @@
       var h = hit(homeRects, x, y);
       if (h === 'play') startLevel(nextLevelId());
       else if (h === 'select') showSelect();
+      else if (h === 'leaderboard') showLeaderboard();
       else if (h === 'rules') screen = 'rules';
       else if (h === 'settings') screen = 'settings';
       else if (h === 'sound') {
@@ -261,6 +281,12 @@
       else if (sel && sel.indexOf('level:') === 0) {
         startLevel(parseInt(sel.slice(6), 10));
       }
+      return;
+    }
+    if (screen === 'leaderboard') {
+      // The whole board is a dead end: any tap (back chip or
+      // anywhere else — the footer says 點擊返回) goes home.
+      showHome();
       return;
     }
     if (screen === 'rules') {
@@ -447,6 +473,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     homeRects = [];
     selectRects = [];
+    leaderboardRects = [];
     overlayRects = [];
     slotRects = [];
     pickRects = [];
@@ -457,6 +484,13 @@
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
     } else if (screen === 'select') {
       selectRects = renderer.drawLevelSelect(progress);
+    } else if (screen === 'leaderboard') {
+      if (leaderboardBoard) {
+        // Keep the countdown live while the board is open.
+        leaderboardBoard.countdown = Leaderboard.formatCountdown(
+          leaderboardBoard.resetAt - Date.now());
+        leaderboardRects = renderer.drawLeaderboard(leaderboardBoard);
+      }
     } else if (screen === 'rules') {
       homeRects = renderer.drawHome(progress, nextLevelId(), WX.loadSettings().sound !== false);
       overlayRects = renderer.drawOverlay('规则', [

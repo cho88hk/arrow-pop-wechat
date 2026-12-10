@@ -14,7 +14,7 @@
   'use strict';
 
   var STORAGE_KEYS = {
-    progress: 'arrowpop.progress.v1', // { unlockedLevel, stars: { [levelId]: number } }
+    progress: 'arrowpop.progress.v1', // { unlockedLevel, stars: { [levelId]: number }, scores: { [levelId]: bestScore } }
     settings: 'arrowpop.settings.v1', // { sound: bool }
   };
 
@@ -42,7 +42,13 @@
     return memoryStore[key] !== undefined ? memoryStore[key] : fallback;
   }
   function loadProgress() {
-    return load(STORAGE_KEYS.progress, { unlockedLevel: 1, stars: {} });
+    var p = load(STORAGE_KEYS.progress, { unlockedLevel: 1, stars: {}, scores: {} });
+    if (!p || typeof p !== 'object') p = { unlockedLevel: 1, stars: {}, scores: {} };
+    if (!p.stars || typeof p.stars !== 'object') p.stars = {};
+    // Migrate old saves (pre-leaderboard): no scores map yet.
+    if (!p.scores || typeof p.scores !== 'object') p.scores = {};
+    if (typeof p.unlockedLevel !== 'number') p.unlockedLevel = 1;
+    return p;
   }
   function saveProgress(p) { save(STORAGE_KEYS.progress, p); }
   function loadSettings() { return load(STORAGE_KEYS.settings, { sound: true }); }

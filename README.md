@@ -73,6 +73,15 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 見 `js/levelData.js` `starsForLevel()`，同 `SPEC.md` 寫法一致。
 
+## 排行榜（假榜，bots only）
+
+- **總分**：每關最好分數加埋（30 關打晒最高 42,910 分），打差咗唔會跌。
+- **14 隻假 bot + 玩家**：名係 `Player` + 6 個隨機英數字，頭像係 6 色邱比特其中一隻。**無真人、無聯網、無 wx.login、無雲、無 open-data**，成隻 game 依然係單機。
+- **絕對分梯級**：bot 分大約 2,000–42,000，按星期 seed 派。玩家由第 15 名開始爬，打得越多升得越高；去到頭 3 要大約 30,000+ 分。
+- **每日浮動 ±2%，逢星期一 00:00 換新一批 bot 名 + 分**（玩家總分唔會洗）。
+- **頭名橡筋**：玩家就算贏晒都永遠唔會係第 1，最高第 2，喺頭 3 附近上上落落。
+- 畫面：粉→紫漸變「排行榜」標題、倒數 pill、頒獎台（第 1 中間最高金色、第 2 左薰衣草色、第 3 右蜜桃色）、第 4–10 行淺色卡；玩家第 11 名或之後，最底釘住自己嗰行（粉紅底，名顯示「你」，第 N 名 + 分）。主頁撳「排行榜」入，任何撳掣都返主頁。
+
 ## 關卡（30 關）
 
 | 關 | 格 | 色 | 大愛心 HP | 後備愛心 | 總數 |
@@ -218,7 +227,8 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
 |---|---|
 | `game.json`, `game.js`, `project.config.json` | Mini-game entry + config (sandbox game appid for local DevTools) |
 | `images/` | 12 new PNG sprites (heart/cupid × 6 colours) + old 18 candy PNGs (balloon/arrow/bow, unused) + 3 preview mockups (ignored on upload) |
-| `js/levelData.js` | Colours, 10 levels, slots/ammo, inventory formula, star rule |
+| `js/levelData.js` | Colours, 30 levels, slots/ammo, inventory formula, star rule |
+| `js/leaderboard.js` | Fake leaderboard: 14 seeded bots + player, absolute score ladder, Monday reset, top-place rubber-band (player never #1) |
 | `js/logic.js` | Pure game logic: board gen, bottommost rule, firing, stuck/win/fail |
 | `js/renderer.js` | Canvas 2D: home / select / board / hearts / Cupids / overlays |
 | `js/wechat.js` | Direct `wx.*` calls: ads, share, storage, synth sound, toast |

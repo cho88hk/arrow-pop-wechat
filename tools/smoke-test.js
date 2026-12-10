@@ -926,6 +926,242 @@ async function autoPlay(levelId) {
     });
   }
 
-  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-30, refill, ammo-5 badge, 7-row boards, cupid pastel, 30 levels');
+  // 13. Fake leaderboard (2026-12-10, js/leaderboard.js): bots only,
+  // absolute ladder, weekly reset, player never #1, best-score
+  // persistence, and headless render at 390x844 + 320x568.
+  {
+    const LB = require('../js/leaderboard.js');
+    check(LB.computeMaxTotal() === 42910,
+      'max total should be 42910 (got ' + LB.computeMaxTotal() + ')');
+
+    // 13a. Total 0: rank 15, pinned, all bots above with seeded
+    // PlayerXXXXXX names and cupid colours.
+    {
+      const b = LB.buildBoard(0, new Date(2026, 11, 10, 12));
+      check(b.entries.length === 15,
+        'board should have 15 entries (got ' + b.entries.length + ')');
+      check(b.playerRank === 15 && b.pinned === true,
+        'total 0 should be rank 15 pinned (got rank ' + b.playerRank + ', pinned ' + b.pinned + ')');
+      check(b.entries[14].isPlayer && b.entries[14].score === 0,
+        'the last entry should be the player at 0');
+      const bots = b.entries.filter((e) => !e.isPlayer);
+      check(bots.length === 14 && bots.every((e) => e.score > 0),
+        'all 14 bots should score above 0');
+      check(bots.every((e) => /^Player[A-Z0-9]{6}$/.test(e.name)),
+        'bot names should be Player + 6 alphanumerics');
+      check(bots.every((e) => ['red', 'blue', 'green', 'yellow', 'purple', 'orange'].includes(e.avatarColor)),
+        'bot avatars should be cupid colours');
+      check(b.weekId === '2026-12-07',
+        'Thu 2026-12-10 should be in week 2026-12-07 (got ' + b.weekId + ')');
+      check(new Date(b.resetAt).getDay() === 1 && new Date(b.resetAt).getHours() === 0,
+        'resetAt should be a Monday 00:00 local');
+    }
+
+    // 13b. Best-score persistence: replaying worse never lowers it.
+    {
+      let scores = {};
+      LB.recordScore(scores, 1, 240);
+      check(scores[1] === 240, 'first win should record 240 (got ' + scores[1] + ')');
+      LB.recordScore(scores, 1, 200);
+      check(scores[1] === 240, 'replaying worse must not lower the best (got ' + scores[1] + ')');
+      LB.recordScore(scores, 1, 300);
+      check(scores[1] === 300, 'replaying better should raise the best (got ' + scores[1] + ')');
+      check(LB.totalScore({ 1: 300, 2: 300 }) === 600, 'total should sum bests');
+      check(LB.totalScore({}) === 0 && LB.totalScore(null) === 0, 'empty total should be 0');
+    }
+
+    // 13c. Countdown formats + week boundaries.
+    check(LB.formatCountdown((2 * 24 + 4) * 3600e3 + 12 * 60e3 + 33e3) === '剩余 2天 04:12:33',
+      'over 24h left should show days (got ' + LB.formatCountdown((2 * 24 + 4) * 3600e3 + 12 * 60e3 + 33e3) + ')');
+    check(LB.formatCountdown(9 * 3600e3 + 16 * 60e3 + 3e3) === '剩余 09:16:03',
+      'under 24h left should show HH:MM:SS (got ' + LB.formatCountdown(9 * 3600e3 + 16 * 60e3 + 3e3) + ')');
+    check(LB.formatCountdown(0) === '剩余 00:00:00', 'zero countdown should be 00:00:00');
+    check(LB.weekInfo(new Date(2026, 11, 13)).weekId === '2026-12-07' &&
+      LB.weekInfo(new Date(2026, 11, 14)).weekId === '2026-12-14',
+      'Sunday 2026-12-13 and Monday 2026-12-14 should be different weeks');
+
+    // 13d. Rank checkpoints, swept over 70 days (10 weeks): the
+    // ladder must hold for every week seed, and the player must
+    // NEVER be #1 at any total.
+    {
+      const totals = [0, 1000, 6290, 15000, 25000, 31000, 40000, 42910];
+      const seen = { 6290: {}, 31000: {}, 42910: {} };
+      for (let d = 0; d < 70; d++) {
+        const now = new Date(2026, 10, 2 + d, 12);
+        totals.forEach((t) => {
+          const b = LB.buildBoard(t, now);
+          check(b.entries[0].score > t,
+            'day ' + d + ' total ' + t + ': #1 bot (' + b.entries[0].score +
+            ') must stay above the player');
+          check(!b.entries[0].isPlayer, 'day ' + d + ' total ' + t + ': player must never be #1');
+          if (seen[t]) seen[t][b.playerRank] = (seen[t][b.playerRank] || 0) + 1;
+        });
+      }
+      Object.keys(seen[6290]).forEach((r) => {
+        check(+r >= 8 && +r <= 11,
+          'total 6290 should rank 8-11, saw rank ' + r);
+      });
+      Object.keys(seen[31000]).forEach((r) => {
+        check(+r >= 2 && +r <= 4,
+          'total 31000 should rank 2-4, saw rank ' + r);
+      });
+      check(Object.keys(seen[42910]).join(',') === '2',
+        'total 42910 (max) should always rank 2 (saw ' + Object.keys(seen[42910]).join(',') + ')');
+      console.log('leaderboard ranks over 70 days: 6290 -> ' +
+        JSON.stringify(seen[6290]) + ', 31000 -> ' + JSON.stringify(seen[31000]) +
+        ', 42910 -> ' + JSON.stringify(seen[42910]));
+    }
+
+    // 13e. Daily jitter changes scores but never the #1 rule; a new
+    // week re-rolls bot names; the same day is deterministic.
+    {
+      const dayA = LB.buildBoard(6290, new Date(2026, 11, 10, 12));
+      const dayB = LB.buildBoard(6290, new Date(2026, 11, 11, 12));
+      const sameDay = LB.buildBoard(6290, new Date(2026, 11, 10, 12));
+      check(JSON.stringify(dayA.entries) === JSON.stringify(sameDay.entries),
+        'the same day should build the identical board');
+      const scoresA = dayA.entries.filter((e) => !e.isPlayer).map((e) => e.score).join(',');
+      const scoresB = dayB.entries.filter((e) => !e.isPlayer).map((e) => e.score).join(',');
+      check(scoresA !== scoresB, 'adjacent days should jitter bot scores');
+      check(!dayB.entries[0].isPlayer, 'the next day must still never put the player #1');
+      const weekA = LB.buildBoard(0, new Date(2026, 11, 7, 12));
+      const weekB = LB.buildBoard(0, new Date(2026, 11, 14, 12));
+      const namesA = weekA.entries.filter((e) => !e.isPlayer).map((e) => e.name).sort().join(',');
+      const namesB = weekB.entries.filter((e) => !e.isPlayer).map((e) => e.name).sort().join(',');
+      check(namesA !== namesB, 'a new week should re-roll bot names');
+    }
+
+    // 13f. Headless render: home dock gains a 4th button, and the
+    // leaderboard fits at both sizes with podium + rows + pinned row.
+    {
+      const { Renderer } = require('../js/renderer.js');
+      const grad = { addColorStop() {} };
+      function fakeCtx() {
+        const calls = [];
+        const ctx = {
+          calls,
+          fillStyle: '', strokeStyle: '', lineWidth: 1, font: '',
+          textAlign: '', textBaseline: '', globalAlpha: 1,
+          lineCap: '', lineJoin: '', shadowColor: '', shadowBlur: 0,
+        };
+        const noop = () => {};
+        ['fillRect', 'beginPath', 'arc', 'arcTo', 'moveTo', 'lineTo',
+         'closePath', 'fill', 'stroke', 'clip', 'save', 'restore',
+         'translate', 'rotate', 'scale', 'setLineDash', 'strokeText',
+         'rect', 'quadraticCurveTo'
+        ].forEach((m) => { ctx[m] = noop; });
+        ctx.measureText = (t) => ({ width: String(t).length * 8 });
+        ctx.createLinearGradient = () => grad;
+        ctx.createRadialGradient = () => grad;
+        ctx.fillText = (text) => { calls.push({ m: 'fillText', text: String(text) }); };
+        ctx.drawImage = (img) => {
+          calls.push({ m: 'drawImage', name: img && img.name ? img.name : '?' });
+        };
+        return ctx;
+      }
+      function stubImg(name) {
+        return { complete: true, naturalWidth: 256, name };
+      }
+      function loadStubs(renderer) {
+        ['red', 'blue', 'green', 'yellow', 'purple', 'orange'].forEach((color) => {
+          ['heart', 'arrow', 'cupid'].forEach((kind) => {
+            renderer.images[kind + '-' + color] = stubImg(kind + '-' + color);
+          });
+        });
+      }
+      const drawnNames = (ctx) =>
+        ctx.calls.filter((c) => c.m === 'drawImage').map((c) => c.name);
+      const drawnTexts = (ctx) =>
+        ctx.calls.filter((c) => c.m === 'fillText').map((c) => c.text).join('\n');
+
+      // Home dock: 4 buttons, all inside the screen, no overlap.
+      [[390, 844], [320, 568]].forEach(([W, H]) => {
+        const ctx = fakeCtx();
+        const renderer = new Renderer(ctx, W, H);
+        renderer.safeTop = 50;
+        renderer.safeBottom = H;
+        loadStubs(renderer);
+        const rects = renderer.drawHome({ unlockedLevel: 4, stars: {} }, 4, true);
+        const dock = rects.filter((r) => ['select', 'rules', 'leaderboard', 'sound'].includes(r.id));
+        check(dock.length === 4,
+          W + 'x' + H + ': home dock should have 4 buttons (got ' + dock.length + ')');
+        dock.forEach((r) => {
+          check(r.x >= 0 && r.x + r.w <= W && r.w >= 60,
+            W + 'x' + H + ': dock button ' + r.id + ' should fit (' + r.w + 'px)');
+        });
+        for (let i = 0; i < dock.length; i++) {
+          for (let j = i + 1; j < dock.length; j++) {
+            const a = dock[i], b = dock[j];
+            check(a.x + a.w <= b.x || b.x + b.w <= a.x,
+              W + 'x' + H + ': dock buttons ' + a.id + ' and ' + b.id + ' must not overlap');
+          }
+        }
+        check(drawnTexts(ctx).includes('排行榜'),
+          W + 'x' + H + ': home should draw the 排行榜 dock label');
+      });
+
+      // Leaderboard: rank-15 board (pinned) and top board (no pin).
+      [[390, 844], [320, 568]].forEach(([W, H]) => {
+        [['new', 0], ['top', 31000]].forEach(([label, total]) => {
+          const board = LB.buildBoard(total, new Date(2026, 11, 10, 12));
+          const ctx = fakeCtx();
+          const renderer = new Renderer(ctx, W, H);
+          renderer.safeTop = 50;
+          renderer.safeBottom = H;
+          loadStubs(renderer);
+          let threw = null, rects = null;
+          try { rects = renderer.drawLeaderboard(board); } catch (e) { threw = e; }
+          const tag = W + 'x' + H + ' leaderboard (' + label + ', rank ' + board.playerRank + ')';
+          check(!threw, tag + ': must not throw (got ' + threw + ')');
+          if (!rects) return;
+          check(rects.some((r) => r.id === 'back'),
+            tag + ': should return a back rect');
+          rects.forEach((r) => {
+            check(r.x >= 0 && r.x + r.w <= W && r.y >= 0 && r.y + r.h <= H,
+              tag + ': rect ' + r.id + ' should fit on screen (' + r.x + ',' + r.y + ' ' + r.w + 'x' + r.h + ')');
+          });
+          const rows = rects.filter((r) => r.id.indexOf('row:') === 0 || r.id === 'playerRow');
+          check(rows.length === (board.pinned ? 8 : 7),
+            tag + ': should return ' + (board.pinned ? 8 : 7) + ' row rects (got ' + rows.length + ')');
+          for (let i = 0; i < rows.length; i++) {
+            for (let j = i + 1; j < rows.length; j++) {
+              const a = rows[i], b = rows[j];
+              check(a.y + a.h <= b.y || b.y + b.h <= a.y,
+                tag + ': rows ' + a.id + ' and ' + b.id + ' must not overlap');
+            }
+          }
+          check(!!rects.some((r) => r.id === 'playerRow') === board.pinned,
+            tag + ': playerRow rect should be present iff pinned (pinned ' + board.pinned + ')');
+          const texts = drawnTexts(ctx);
+          check(texts.includes('排行榜'), tag + ': should draw the title');
+          check(texts.includes('你'), tag + ': should draw the player as 你');
+          check(texts.includes('點擊返回'), tag + ': should draw the bottom hint');
+          check(texts.includes(board.countdown),
+            tag + ': should draw the countdown (' + board.countdown + ')');
+          check(drawnNames(ctx).some((n) => n.indexOf('cupid-') === 0),
+            tag + ': should draw Cupid avatars');
+          const rowH = rows.length ? rows[0].h : 0;
+          console.log(tag + ': rowH ' + rowH + 'px, rows end ' +
+            Math.max.apply(null, rows.map((r) => r.y + r.h)));
+        });
+      });
+
+      // Fallback with NO sprites: Canvas bows must draw, no throw.
+      {
+        const board = LB.buildBoard(0, new Date(2026, 11, 10, 12));
+        const ctx = fakeCtx();
+        const renderer = new Renderer(ctx, 390, 844);
+        renderer.safeTop = 50;
+        renderer.safeBottom = 844;
+        let threw = null;
+        try { renderer.drawLeaderboard(board); } catch (e) { threw = e; }
+        check(!threw, 'leaderboard fallback render must not throw (got ' + threw + ')');
+        check(drawnNames(ctx).length === 0,
+          'leaderboard fallback should call drawImage 0 times (got ' + drawnNames(ctx).length + ')');
+      }
+    }
+  }
+
+  if (failures === 0) console.log('Smoke test OK: levels, bottommost rule, big balloons, inventory, stuck, stars, auto-play 1-30, refill, ammo-5 badge, 7-row boards, cupid pastel, 30 levels, leaderboard');
   else { console.log(failures + ' check(s) FAILED'); process.exit(1); }
 })();

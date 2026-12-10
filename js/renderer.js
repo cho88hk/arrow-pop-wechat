@@ -251,6 +251,17 @@
       dots.forEach(function (d) {
         c.beginPath(); c.arc(d[0] * s, d[1] * s, s * 0.12, 0, Math.PI * 2); c.fill();
       });
+    } else if (name === 'trophy') {
+      // Cup: bowl + stem + base + two handles (leaderboard dock icon).
+      c.beginPath();
+      c.moveTo(-s * 0.30, -s * 0.38); c.lineTo(s * 0.30, -s * 0.38);
+      c.lineTo(s * 0.22, s * 0.02); c.lineTo(-s * 0.22, s * 0.02);
+      c.closePath(); c.fill();
+      c.fillRect(-s * 0.08, s * 0.02, s * 0.16, s * 0.22);
+      c.fillRect(-s * 0.26, s * 0.24, s * 0.52, s * 0.10);
+      c.lineWidth = Math.max(1.5, s * 0.09);
+      c.beginPath(); c.arc(-s * 0.30, -s * 0.14, s * 0.14, Math.PI * 0.5, Math.PI * 1.5); c.stroke();
+      c.beginPath(); c.arc(s * 0.30, -s * 0.14, s * 0.14, -Math.PI * 0.5, Math.PI * 0.5); c.stroke();
     }
     c.restore();
     c.lineWidth = 1;
@@ -809,7 +820,7 @@
   // ---- screens ----
   // Home: sky + drifting clouds, gear top-left, star pill top-right,
   // big gradient title on a tagline pill, glossy PLAY, and a balanced
-  // 3-button dock (選關 / 規則 / 音效). Decorative balloons spread
+  // 4-button dock (選關 / 規則 / 排行榜 / 音效). Decorative balloons spread
   // through the lower space so the screen never looks empty.
   Renderer.prototype.drawHome = function (progress, nextLevelId, soundOn) {
     var c = this.ctx, W = this.W, H = this.H;
@@ -881,12 +892,13 @@
     c.textBaseline = 'alphabetic';
     rects.push({ id: 'play', x: playX, y: playY, w: playW, h: playH });
 
-    // Balanced dock: 選關 / 規則 / 音效.
+    // Balanced dock: 選關 / 規則 / 排行榜 / 音效 (2026-12-10: 4 buttons;
+    // 63px each at 320px wide, still tappable).
     var dockY = playY + playH + 16;
     var gap = 12;
     var dockW = Math.min(W - 32, 366);
     var dockX = (W - dockW) / 2;
-    var btnW = (dockW - gap * 2) / 3;
+    var btnW = (dockW - gap * 3) / 4;
     var btnH = 54;
     this.button(dockX, dockY, btnW, btnH, '选关',
       { icon: 'grid', vertical: true, font: 11, iconColor: '#2f7bff' });
@@ -894,10 +906,13 @@
     this.button(dockX + btnW + gap, dockY, btnW, btnH, '规则',
       { icon: 'rules', vertical: true, font: 11, iconColor: '#ef8a1e' });
     rects.push({ id: 'rules', x: dockX + btnW + gap, y: dockY, w: btnW, h: btnH });
-    this.button(dockX + (btnW + gap) * 2, dockY, btnW, btnH,
+    this.button(dockX + (btnW + gap) * 2, dockY, btnW, btnH, '排行榜',
+      { icon: 'trophy', vertical: true, font: 11, iconColor: '#b388eb' });
+    rects.push({ id: 'leaderboard', x: dockX + (btnW + gap) * 2, y: dockY, w: btnW, h: btnH });
+    this.button(dockX + (btnW + gap) * 3, dockY, btnW, btnH,
       soundOn ? '音效 开' : '音效 关',
       { icon: 'sound', iconExtra: soundOn ? 'on' : 'off', vertical: true, font: 11, iconColor: '#2fae52' });
-    rects.push({ id: 'sound', x: dockX + (btnW + gap) * 2, y: dockY, w: btnW, h: btnH });
+    rects.push({ id: 'sound', x: dockX + (btnW + gap) * 3, y: dockY, w: btnW, h: btnH });
 
     // Decorative hearts spread through the space under the dock.
     var decoTop = dockY + btnH + 46;
@@ -991,6 +1006,181 @@
     var by = Math.min(y0 + gridH + 22, H - 72);
     this.button(bx, by, bw, 50, '返回主页', { icon: 'home', font: 15 });
     rects.push({ id: 'back', x: bx, y: by, w: bw, h: 50 });
+    return rects;
+  };
+
+  // Cupid avatar in a rounded white frame (leaderboard podium +
+  // rows). Falls back to the Canvas bow when the sprite is not
+  // loaded. `highlight` (the player's own row) gets a pink frame.
+  Renderer.prototype.drawCupidAvatar = function (x, y, size, color, highlight) {
+    var c = this.ctx;
+    c.fillStyle = 'rgba(190,150,180,0.22)';
+    this.roundRect(x, y + 2, size, size, size * 0.22); c.fill();
+    c.fillStyle = WHITE;
+    this.roundRect(x, y, size, size, size * 0.22); c.fill();
+    c.strokeStyle = highlight ? PINK : PANEL_LINE;
+    c.lineWidth = highlight ? 2.5 : 1.5;
+    this.roundRect(x, y, size, size, size * 0.22); c.stroke(); c.lineWidth = 1;
+    var img = this.sprite('cupid-' + color);
+    var pad = Math.max(2, size * 0.06);
+    if (img) c.drawImage(img, x + pad, y + pad, size - pad * 2, size - pad * 2);
+    else this.drawBow(x + pad, y + pad, size - pad * 2, size - pad * 2, color, null);
+  };
+
+  // Fake leaderboard (2026-12-10, js/leaderboard.js): bots only, no
+  // network. Soft pastel style, NOT the reference's brown hamster
+  // look: gradient 排行榜 title (same as the home title), countdown
+  // pill, podium (1st centre/tallest gold, 2nd left lavender, 3rd
+  // right peach), rows 4-10 as pale cards, and the player's row
+  // pinned at the bottom in pink whenever their rank is > 10
+  // (name shown as 「你」). Back chip top-left; the footer says
+  // 點擊返回 — main.js sends any tap on this screen home.
+  // Podium + 7 rows + pinned row fit at both 390x844 (46px rows)
+  // and 320x568 (30px rows); sizes shrink with the screen.
+  Renderer.prototype.drawLeaderboard = function (board) {
+    var c = this.ctx, W = this.W, H = this.H;
+    var self = this;
+    this.clear();
+    var rects = [];
+    var topY = (this.safeTop || 0) + 8;
+
+    // Back chip, top-left (same pattern as the level select).
+    this.button(12, topY, 44, 40, '', { icon: 'back', radius: 14 });
+    rects.push({ id: 'back', x: 12, y: topY, w: 44, h: 40 });
+
+    // Title: pink->lilac gradient glyphs, thin soft mauve outline,
+    // gentle shadow — the same treatment as the home title.
+    var titleY = topY + 34;
+    var titleSize = Math.min(40, Math.round(W * 0.104));
+    c.font = 'bold ' + titleSize + 'px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.fillStyle = 'rgba(190,150,180,0.28)';
+    c.fillText('排行榜', W / 2 + 2, titleY + 4);
+    c.lineWidth = Math.max(4, titleSize * 0.14);
+    c.strokeStyle = INK;
+    c.strokeText('排行榜', W / 2, titleY);
+    c.fillStyle = vGrad(c, W / 2 - 120, titleY - 20, W / 2 + 120, titleY + 20, PINK, LILAC);
+    c.fillText('排行榜', W / 2, titleY);
+    c.lineWidth = 1;
+    c.lineJoin = 'miter';
+    c.textBaseline = 'alphabetic';
+
+    // Countdown pill under the title (board.countdown is refreshed
+    // every frame by main.js, so it ticks while the board is open).
+    var cdFont = 'bold 13px sans-serif';
+    var cdW = this.measure(board.countdown || '', cdFont) + 34;
+    this.chip(W / 2 - cdW / 2, titleY + 22, cdW, 26,
+      board.countdown || '', 'rgba(255,255,255,0.92)', INK);
+
+    var entries = board.entries || [];
+    var big = H >= 700; // roomy screen: larger podium + rows
+    var av1 = big ? 64 : 52;   // 1st-place avatar
+    var av23 = big ? 54 : 44;  // 2nd/3rd avatars
+    var nameH = big ? 16 : 14, scoreH = big ? 16 : 14;
+    var baseH = { 1: big ? 30 : 24, 2: big ? 20 : 16, 3: big ? 16 : 12 };
+    var baseFill = { 1: '#ffe36b', 2: '#d9cdf5', 3: '#ffd9b8' };
+    var badgeFill = { 1: '#f5a623', 2: '#b9c2d0', 3: '#e09a5f' };
+
+    // ---- podium: 2nd left, 1st centre (tallest), 3rd right ----
+    var podiumTop = titleY + 56;
+    var podiumW = Math.min(W - 32, 360);
+    var podiumX = (W - podiumW) / 2;
+    var colW = podiumW / 3;
+    var stackH = function (entry) {
+      var av = entry.rank === 1 ? av1 : av23;
+      return av + 8 + nameH + 4 + scoreH + 6 + baseH[entry.rank];
+    };
+    var podiumH = 0;
+    [entries[0], entries[1], entries[2]].forEach(function (e) {
+      if (e) podiumH = Math.max(podiumH, stackH(e));
+    });
+    var podiumOrder = [entries[1], entries[0], entries[2]]; // 2nd, 1st, 3rd
+    podiumOrder.forEach(function (entry, i) {
+      if (!entry) return;
+      var av = entry.rank === 1 ? av1 : av23;
+      var cx = podiumX + colW * (i + 0.5);
+      var top = podiumTop + (podiumH - stackH(entry));
+      var ax = cx - av / 2;
+      self.drawCupidAvatar(ax, top, av, entry.avatarColor, entry.isPlayer);
+      // Rank badge overlapping the avatar's bottom-right corner.
+      self.numBadge(ax + av - 4, top + av - 4, big ? 12 : 11,
+        badgeFill[entry.rank] || '#b9c2d0', entry.rank);
+      var ny = top + av + 8 + nameH / 2;
+      var nf = 'bold ' + (big ? 13 : 12) + 'px sans-serif';
+      if (self.measure(entry.name, nf) > colW - 10) nf = 'bold 11px sans-serif';
+      c.fillStyle = entry.isPlayer ? PINK : INK; c.font = nf;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(entry.name, cx, ny);
+      c.fillStyle = GOLD_DARK; c.font = 'bold ' + (big ? 13 : 12) + 'px sans-serif';
+      c.fillText(String(entry.score), cx, ny + nameH / 2 + scoreH / 2 + 2);
+      c.textBaseline = 'alphabetic';
+      // Podium base bar, bottom-aligned across the three columns.
+      var bw2 = colW - 16, bh = baseH[entry.rank];
+      var bx2 = cx - bw2 / 2, by2 = podiumTop + podiumH - bh;
+      c.fillStyle = 'rgba(190,150,180,0.22)';
+      self.roundRect(bx2, by2 + 2, bw2, bh, 8); c.fill();
+      c.fillStyle = baseFill[entry.rank];
+      self.roundRect(bx2, by2, bw2, bh, 8); c.fill();
+      c.strokeStyle = entry.isPlayer ? PINK : PANEL_LINE; c.lineWidth = entry.isPlayer ? 2.5 : 1.5;
+      self.roundRect(bx2, by2, bw2, bh, 8); c.stroke(); c.lineWidth = 1;
+    });
+
+    // ---- rows 4-10, plus the pinned player row when rank > 10 ----
+    var rowsTop = podiumTop + podiumH + 10;
+    var rowsBottom = H - 46;
+    var rowCount = 7 + (board.pinned ? 1 : 0);
+    var rowH = Math.min(46, Math.floor((rowsBottom - rowsTop) / rowCount));
+    var rowsY0 = rowsTop + Math.max(0, Math.floor((rowsBottom - rowsTop - rowCount * rowH) / 2));
+    var rowW = Math.min(W - 32, 520);
+    var rowX = (W - rowW) / 2;
+    var rowFont = rowH >= 40 ? 14 : 12;
+    var drawRow = function (entry, y, pinned) {
+      var bg = entry.isPlayer ? '#ffd6e7' : PANEL;
+      c.fillStyle = 'rgba(190,150,180,0.22)';
+      self.roundRect(rowX, y + 2, rowW, rowH, 12); c.fill();
+      c.fillStyle = bg;
+      self.roundRect(rowX, y, rowW, rowH, 12); c.fill();
+      c.strokeStyle = entry.isPlayer ? PINK : PANEL_LINE;
+      c.lineWidth = entry.isPlayer ? 2.5 : 1.5;
+      self.roundRect(rowX, y, rowW, rowH, 12); c.stroke(); c.lineWidth = 1;
+      var rankLabel = pinned ? '第 ' + entry.rank + ' 名' : String(entry.rank);
+      var rankZone = pinned ? 72 : 40;
+      c.fillStyle = INK; c.font = 'bold ' + (pinned ? 12 : 13) + 'px sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(rankLabel, rowX + rankZone / 2, y + rowH / 2 + 1);
+      var avSize = Math.max(20, rowH - 10);
+      self.drawCupidAvatar(rowX + rankZone, y + (rowH - avSize) / 2,
+        avSize, entry.avatarColor, entry.isPlayer);
+      c.fillStyle = entry.isPlayer ? PINK : INK;
+      c.font = 'bold ' + rowFont + 'px sans-serif';
+      c.textAlign = 'left';
+      c.fillText(entry.name, rowX + rankZone + avSize + 8, y + rowH / 2 + 1);
+      c.fillStyle = GOLD_DARK; c.textAlign = 'right';
+      c.fillText(String(entry.score), rowX + rowW - 12, y + rowH / 2 + 1);
+      c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    };
+    var y = rowsY0;
+    for (var r = 3; r < 10; r++) {
+      var rowEntry = entries[r];
+      if (!rowEntry) break;
+      drawRow(rowEntry, y, false);
+      rects.push({ id: 'row:' + rowEntry.rank, x: rowX, y: y, w: rowW, h: rowH });
+      y += rowH;
+    }
+    if (board.pinned) {
+      var playerEntry = null;
+      entries.forEach(function (e) { if (e.isPlayer) playerEntry = e; });
+      if (playerEntry) {
+        drawRow(playerEntry, y, true);
+        rects.push({ id: 'playerRow', x: rowX, y: y, w: rowW, h: rowH });
+      }
+    }
+
+    // Bottom hint (same spot as the home footer).
+    c.fillStyle = 'rgba(122,94,120,0.85)'; c.font = '12px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('點擊返回', W / 2, H - 22);
     return rects;
   };
 
