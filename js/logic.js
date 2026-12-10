@@ -140,7 +140,7 @@
     // refill levels stay solvable by construction.
     game.inventory = LevelData.inventoryForGame(game.board, game.reserves, level.colors);
     game.msg = '第 ' + level.id + ' 关：' + level.colors.length + ' 色' +
-      (level.bigHp ? ' · 大气球要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行' +
+      (level.bigHp ? ' · 大爱心要 ' + level.bigHp + ' 箭' : '') + ' · 只射最底行' +
       (reserveN ? ' · 后备 ' + reserveN + ' 粒' : '');
     return game;
   }
@@ -367,7 +367,7 @@
       game.projectiles.length === 0;
     if (noBowsLeft && remainingTotal(game) > 0) {
       game.status = 'fail';
-      game.msg = '弓用完了，还有气球剩下 — 重新玩本关';
+      game.msg = '弓用完了，还有爱心剩下 — 重新玩本关';
       return;
     }
     if (isStuck(game)) {
@@ -598,7 +598,7 @@
       if (!bow.leaving && bow.ammo > 0 && !hasColorLeft(game, bow.color)) {
         bow.leaving = true;
         bow.leaveIn = 0.3;
-        game.msg = LevelData.COLORS[bow.color].name + '色气球清完了，弓自己离开';
+        game.msg = LevelData.COLORS[bow.color].name + '色爱心清完了，弓自己离开';
       }
       if (!bow.leaving) return;
       bow.leaveIn -= dt;

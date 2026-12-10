@@ -43,11 +43,23 @@
       {
         "value": "images/gameplay-mockup.png",
         "type": "file"
+      },
+      {
+        "value": "images/cupid-contact-sheet.png",
+        "type": "file"
+      },
+      {
+        "value": "images/heart-contact-sheet.png",
+        "type": "file"
+      },
+      {
+        "value": "images/cupid-raw",
+        "type": "folder"
       }
     ],
     "include": []
   },
-  "projectname": "arrow-pop-wechat",
+  "projectname": "丘比特心动箭",
   "setting": {
     "babelSetting": {
       "disablePlugins": [],

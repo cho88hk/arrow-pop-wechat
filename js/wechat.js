@@ -199,7 +199,7 @@
   var shareLevelId = 1;
   function sharePayload() {
     return {
-      title: '射箭消除：按颜色放弓，箭自己射爆气球！',
+      title: '丘比特心动箭：按颜色放弓，箭自己射爆爱心！',
       query: 'level=' + shareLevelId,
     };
   }

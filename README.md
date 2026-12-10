@@ -1,6 +1,7 @@
-# 射箭消除 — 原生微信小遊戲版（無引擎）
+# 丘比特心动箭 — 原生微信小遊戲版（無引擎）
 
-Native WeChat mini-game version of the arrow-pop balloon shooter.
+Native WeChat mini-game version of the arrow-pop heart shooter.
+**遊戲名：丘比特心动箭（簡稱 丘比特）**，2026-12-10 揀定。
 **No engine, no build step** — plain JavaScript + the WeChat Canvas API,
 mirroring `arrows-wechat-native` (巨箭了又箭). Ported from the v6 web
 prototype in `~/workspace/tank-pop-prototype/` (index.html + SPEC.md).
@@ -12,7 +13,7 @@ prototype in `~/workspace/tank-pop-prototype/` (index.html + SPEC.md).
 ## 玩法（一句）
 
 下面撳一隻色嘅弓，直接放上格，弓自己每 0.65 秒射一支
-同色箭，爆最底行嘅氣球。上面嘅氣球俾下面擋住，射唔到；大氣球佔
+同色箭，爆最底行嘅愛心。上面嘅愛心俾下面擋住，射唔到；大愛心佔
 2×2 格，要射 6–20 箭。無排隊 — 下面幾多色任揀。
 
 ## 呢版會直接調用微信 API
@@ -39,23 +40,24 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 ## 畫面
 
-- **主頁**（玩具貼紙風，2026-12-09 改版）：日落漸變 + 太陽 + 雲、
-  左上角設置齒輪、右上角總星數、粉→橙漸變大標題（啡色粗邊）、
-  綠色大「開始遊戲」、選關 + 橙色規則（同一行）、音效開關。**無關卡
-  預視**（用戶決定：主頁有開始遊戲，唔使預視關卡）。設置齒輪開一個
-  細設置頁（音效開關）。
+- **主頁**（柔和粉彩風，2026-12-10 改版）：薰衣草→粉紅→蜜桃漸變天 +
+  柔雲 + 閃爍星星 + 飄浮細愛心、左上角設置齒輪、右上角總星數、粉→紫
+  漸變大標題（柔紫幼邊）、柔粉紅大「開始遊戲」、選關 + 橙色規則
+  （同一行）、音效開關。**無關卡預視**（用戶決定：主頁有開始遊戲，
+  唔使預視關卡）。設置齒輪開一個細設置頁（音效開關）。
 - **選關**：10 關格仔，鎖住嘅關灰色，過上一關先開下一關；每關顯示
   1–3 粒星。橫幅廣告只喺呢個畫面出現（無 ID 就唔出）。
-- **遊玩**：蜜糖波點底、深青色氣球板、HUD（關數 / 分數 / 剩低氣球
-  總數 / 箭袋 + 場上弓數）、4 格（格上面有橙色「＋ 加一格」掣，睇
-  廣告每關加多一格；每把弓右上角有數字 badge，5→4→3→2→1；大氣球
+- **遊玩**：柔和粉彩天、淺粉白愛心板、HUD（關數 / 分數 / 剩低愛心
+  總數 / 箭袋 + 場上弓數）、4 格（格上面有柔粉紅「＋ 加一格」掣，睇
+  廣告每關加多一格；每隻邱比特右上角有數字 badge，5→4→3→2→1；大愛心
   右上角一樣有數字 badge）、下面揀色（撳一下直接放上格）、底欄
   （主頁 / 重開 / 提示 / +弓）。第 9–10 關係 7 行板，格仔會自動縮細。
+  愛心喺淺色板上面對比偏低，靠白色可射圈 + 深色邊 + 縫線圈認色。
   版面會避開 iPhone 底部安全區；平板會置中喺 560px 舞台，唔會拉到
   成個畫面咁闊。
 - **遊戲入面所有字都係簡體中文**（2026-12-09，廣東話口語改做書面簡體）。
 - **過關**：3 粒大星 + 下一關 / 分享 / 選關。**插屏廣告每過 3 關出一次**。
-- **失敗**：弓用晒，仲有氣球剩 — 重開 / 選關。
+- **失敗**：弓用晒，仲有愛心剩 — 重開 / 選關。
 - **卡住**：格入面嘅弓顏色唔啱最底行 — 撳格拎走一把，再放啱色嗰把。
   （按「知道了」可以收起提示，繼續拆弓。）
 - 一把弓嘅顏色喺盤面上完全清晒之後，嗰把弓會自己走，唔會白佔一個格。
@@ -70,7 +72,7 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 
 ## 關卡（10 關）
 
-| 關 | 格 | 色 | 大氣球 HP | 後備氣球 | 總數 |
+| 關 | 格 | 色 | 大愛心 HP | 後備愛心 | 總數 |
 |---|---|---|---|---|---|
 | 1 | 4×3 | 2（紅藍） | — | 12 | 24 |
 | 2 | 5×3 | 3（+綠） | — | 15 | 30 |
@@ -84,30 +86,37 @@ game falls back to in-memory storage and no-op ads, so it still runs.
 | 10 | 6×7 | 6 | 20（Boss） | 48 | 87 |
 
 - 每把弓 5 支箭（2026-12-09 由 3 改做 5，數字 badge 顯示）；每色弓數 = ceil（嗰色要射嘅總數 / 5）+ 1 把後備。
-  總數 = 細氣球（每隻 1，枱面 + 後備）+ 大氣球 HP（如果大氣球係嗰隻色）。
+  總數 = 細愛心（每隻 1，枱面 + 後備）+ 大愛心 HP（如果大愛心係嗰隻色）。
 - **補位（2026-12-06；2026-12-09 改做淨係由頂入）**：爆咗最底嗰粒，
-  上面嘅氣球會跌落去補位，後備氣球由上面跌入嚟；大氣球下面嗰段
-  永遠唔會由後備填返，嗰段吉出嚟之後大氣球就會一路沉落去。贏要
-  枱面清晒 **加** 後備清晒；大氣球都有重力 — 下面兩直行無嘢頂住
-  就會跌落去，上面嘅細氣球跟住滑落去補返佢後面（淨係一邊頂住就唔跌，
-  另一邊會留一個窿喺大氣球下面）。
+  上面嘅愛心會跌落去補位，後備愛心由上面跌入嚟；大愛心下面嗰段
+  永遠唔會由後備填返，嗰段吉出嚟之後大愛心就會一路沉落去。贏要
+  枱面清晒 **加** 後備清晒；大愛心都有重力 — 下面兩直行無嘢頂住
+  就會跌落去，上面嘅細愛心跟住滑落去補返佢後面（淨係一邊頂住就唔跌，
+  另一邊會留一個窿喺大愛心下面）。
 - 射箭動畫：支箭由格飛去目標約 0.2 秒，射中先爆，有擴散圈 + +10。
   箭飛緊嗰陣，目標會鎖住，唔會有第二把弓同時射同一個。
 
-## 玩具貼紙風（2026-12-09 改版，取代糖果天）
+## 柔和粉彩風（Cupid，2026-12-10 改版，取代玩具貼紙風）
 
-- 玩具貼紙（Toy Sticker）：實色 + 粗啡色邊（`#3a2a18`）+ 硬陰影，
-  唔用 gloss 漸變。主頁日落（`#ffcf5e→#ff9e57→#ff7a5c`），遊戲底
-  蜜糖色（`#ffe6ae→#ffcf8a`）加白色波點，棋盤深青色（`#0f6b78`）。
-  詳見 `docs/art-direction-v2.md`。
-- 氣球顏色（糖果風高飽和鮮色，2026-12-06）：
+- 柔和粉彩（Soft Pastel）：淺色 + 柔邊 + 柔陰影，唔用粗邊、硬陰影、
+  gloss 漸變。主頁同遊戲底都係薰衣草→粉紅→蜜桃漸變天
+  （`#dcd5f6→#f9cfe3→#ffe6c8`）+ 柔雲 + 閃爍星星 + 飄浮細愛心，
+  棋盤淺粉白（`#fff8fc`、柔粉邊 `#f4c8dc`），PLAY 柔粉紅 `#ff8fb2`。
+  詳見 `docs/cupid-design.md`。
+- 愛心顏色（糖果風高飽和鮮色，2026-12-06）：
   紅 `#ff3b47`、藍 `#2f7bff`、綠 `#2fd35a`、黃 `#ffc300`、
-  紫 `#a55eff`、橙 `#ff8a00`，粗白邊 + 雙層光澤，全部圓角。
-- 氣球 / 箭 / 弓係 **PNG 圖**（`images/`，透明底，6 色 × 3 款 =
-  18 張，`tools/generate-assets.py` 生成，`tools/qa-assets.py`
-  驗過 18/18）；未 load 到或者檔案唔見嗰陣，畫布舊畫法會頂住，
-  遊戲唔會爛。大氣球同每把弓右上角有細圓數字 badge（淨係得數字，
-  冇字）— 大氣球顯示仲要幾多箭，弓顯示仲剩幾多支箭。
+  紫 `#a55eff`、橙 `#ff8a00`。愛心本身係無面柔和粉彩心：淺色填色
+  （主色向白混 78%）+ 深色實邊 + 主色虛線縫線圈 + 白色光澤。
+- 目標係**愛心**，射手係**邱比特**（水彩風小天使，AI 生成，6 隻淨係
+  頭髮色 + 弓色唔同；格入面按闊度 fit，畫出嚟細過舊弓係預期之內）。
+  愛心 / 邱比特 / 箭係 **PNG 圖**（`images/`，透明底；12 張新圖
+  `heart-*` / `cupid-*` × 6 色，`tools/generate-hearts.py` +
+  `tools/slice-cupids.py` 生成，`tools/qa-assets.py` 驗過 42/42）；
+  飛箭繼續用舊 `arrow-*.png`。未 load 到或者檔案唔見嗰陣，畫布舊畫法
+  會頂住，遊戲唔會爛。大愛心同每隻邱比特右上角有細圓數字 badge
+  （淨係得數字，冇字）— 大愛心顯示仲要幾多箭，邱比特顯示仲剩幾多支箭。
+  舊嘅 18 張糖果 PNG（`balloon-*` / `bow-*`）仲留喺 `images/` 入面，
+  但已經無 load、唔再用。
 - 無寫實軍事、無血、無尖角。
 - 音效係每隻色唔同音高嘅合成短音，無音檔。
 
@@ -145,8 +154,8 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
   leaving via `update(dt)` (no `setTimeout`), exhausted-colour
   auto-leave, star rule, responsive layout on phone/tablet sizes, and
   auto-play of levels 1–10 to a win (seeded boards).
-- `python3 tools/qa-assets.py` — 18/18 PNG sprites pass (RGBA, size,
-  <50KB, real transparent corners, dominant colour = candy palette).
+- `python3 tools/qa-assets.py` — 42/42 PNG sprites pass (RGBA, size,
+  <50KB, real transparent corners, dominant colour = palette).
 - Headless boot test (fake DOM/canvas): home → tap 開始遊戲 → play
   screen, settings gear → sound toggle → back, all with no exceptions;
   with `images/` renamed away the Canvas fallback still draws.
@@ -157,8 +166,10 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
 ## Still NOT included
 
 - **GitHub:** `cho88hk/arrow-pop-wechat` (branch `main`). Text files
-  are pushed by Muse; the 18 PNG sprites are binary and must be
-  committed from VS Code by the user (see above).
+  are pushed by Muse; the 12 new PNG sprites (`heart-*` / `cupid-*`)
+  are binary and must be committed from VS Code by the user (see above).
+  The old 18 candy PNGs stay on disk unused — they are NOT deleted
+  (snapshot push cannot delete files).
 - **No appid for production, no ad unit IDs.** `project.config.json` uses
   the sandbox **game** appid for local DevTools runs; fill in the real
   appid after registration. Fill `js/wechat.js` `AD_UNITS` after creating
@@ -167,8 +178,9 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
   personal data entered. This is a NEW game: it needs its own
   mini-program account + filing, separate from 巨箭了又箭. Filing
   category: 休闲益智. Ad-only, no IAP.
-- **PNG sprites are binary and Muse cannot push them.** The 18 sprites
-  in `images/` (plus `docs/`, `tools/generate-assets.py`,
+- **PNG sprites are binary and Muse cannot push them.** The 12 new
+  sprites in `images/` (`heart-*` / `cupid-*`, plus `docs/`,
+  `tools/generate-hearts.py`, `tools/slice-cupids.py`,
   `tools/qa-assets.py`) are local only — the user must commit
   `images/*.png` from VS Code, exactly as with Arrows' cat/heart PNG
   heads. The 3 preview mockups (`images/*-mockup.png`,
@@ -180,10 +192,10 @@ Mouse click = tap. Ads/share fall back to toasts in the browser.
 | Path | What |
 |---|---|
 | `game.json`, `game.js`, `project.config.json` | Mini-game entry + config (sandbox game appid for local DevTools) |
-| `images/` | 18 candy PNG sprites (balloon/arrow/bow × 6 colours) + 3 preview mockups (ignored on upload) |
+| `images/` | 12 new PNG sprites (heart/cupid × 6 colours) + old 18 candy PNGs (balloon/arrow/bow, unused) + 3 preview mockups (ignored on upload) |
 | `js/levelData.js` | Colours, 10 levels, slots/ammo, inventory formula, star rule |
 | `js/logic.js` | Pure game logic: board gen, bottommost rule, firing, stuck/win/fail |
-| `js/renderer.js` | Canvas 2D: home / select / board / balloons / bows / overlays |
+| `js/renderer.js` | Canvas 2D: home / select / board / hearts / Cupids / overlays |
 | `js/wechat.js` | Direct `wx.*` calls: ads, share, storage, synth sound, toast |
 | `js/main.js` | Boot, frame loop, input routing, progress, interstitial |
 | `tools/smoke-test.js` | Node verification |
